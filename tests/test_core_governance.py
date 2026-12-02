@@ -299,6 +299,21 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('src/hcu/runtime.py', 'print("AMD GPU with XGMI")\nVALUE = 2\n')
         self.check(scan_sensitive_diff, [])
 
+    def test_sensitive_diff_uses_git_line_boundaries(self):
+        path = 'scripts/device.sh'
+        historical = 'docs/references.txt'
+        self.write(path, '# Existing\u2028inline note\necho "device ready"\n')
+        self.write(historical, 'Existing\u2028DCU reference\nOld status\n')
+        self.base = self.commit()
+        self.write(path, '# Existing\u2028inline note\necho "DCU AMD XGMI"\n')
+        self.write(historical, 'Existing\u2028DCU reference\nUpdated status\n')
+        self.check(
+            scan_sensitive_diff,
+            [('SENSITIVE_DIFF.LEGACY_DCU_CONTENT', 'advisory')]
+            + [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')] * 2,
+            path=path, line=2,
+        )
+
 
 def metadata_case(field, value, blocked, title):
     def test(self):

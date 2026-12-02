@@ -1019,9 +1019,9 @@ def _text_runtime_matches(
     return result
 
 
-def _added_lines(change: Dict[str, Any], text: str, scope: Dict[str, Any]) -> Set[int]:
+def _added_lines(change: Dict[str, Any], line_count: int, scope: Dict[str, Any]) -> Set[int]:
     if change["kind"] in {"A", "C"}:
-        return set(range(1, len(text.splitlines()) + 1))
+        return set(range(1, line_count + 1))
     return set(scope["changed_lines"].get(change["path"], set()))
 
 
@@ -1194,8 +1194,9 @@ def scan_sensitive_diff(
             text = _text(path, data)
             if text is None:
                 continue
-            added_lines = _added_lines(change, text, scope)
-            lines = text.splitlines()
+            # Git diff counts LF delimiters, including for text with Unicode separators.
+            lines = text.split("\n")
+            added_lines = _added_lines(change, len(lines), scope)
 
             if not legacy_path_excluded:
                 for number in sorted(added_lines):
