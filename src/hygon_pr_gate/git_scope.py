@@ -126,17 +126,16 @@ def changed_lines(repo: Path, start: str, head: str, paths: Iterable[str]) -> Di
 
 
 def commit_metadata(repo: Path, start: str, head: str) -> List[Dict[str, str]]:
-    separator = "\x1f"
-    terminator = "\x1e"
-    format_string = separator.join(["%H", "%an", "%ae", "%cn", "%ce", "%s", "%b"]) + terminator
+    format_string = "%x00".join(("%H", "%an", "%ae", "%cn", "%ce", "%s", "%b"))
     raw = git(
         repo,
         "log",
         "--reverse",
+        "-z",
+        "--encoding=UTF-8",
         "{}..{}".format(start, head),
-        "--format={}".format(format_string),
+        "--format=tformat:{}".format(format_string),
     ).stdout.decode("utf-8", errors="replace")
-    commits = []
     keys = (
         "commit",
         "author_name",
@@ -146,13 +145,15 @@ def commit_metadata(repo: Path, start: str, head: str) -> List[Dict[str, str]]:
         "subject",
         "body",
     )
-    for record in raw.split(terminator):
-        record = record.strip("\n")
-        if not record:
-            continue
-        values = record.split(separator, 6)
-        if len(values) == len(keys):
-            commits.append(dict(zip(keys, values)))
+    fields = raw.split("\0")
+    if fields[-1] or (len(fields) - 1) % len(keys):
+        raise PRGitError("unexpected commit metadata format")
+    commits = []
+    for index in range(0, len(fields) - 1, len(keys)):
+        values = fields[index:index + len(keys)]
+        if not COMMIT_RE.fullmatch(values[0]):
+            raise PRGitError("unexpected commit ID in metadata")
+        commits.append(dict(zip(keys, values)))
     return commits
 
 

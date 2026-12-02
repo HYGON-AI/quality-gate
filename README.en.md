@@ -124,6 +124,8 @@ added, copied, or renamed by the PR, added text lines, and commit metadata
 introduced by the PR. The report identifies the matching location.
 `nmz` matches a standalone word or a node name with a numeric suffix.
 `bw` matches whole node identifiers with a three- or four-digit suffix.
+An underscore or surrounding non-ASCII text can delimit a node name. Adjacent
+ASCII letters and digits make it part of a longer identifier.
 Paths and contents of `.yml` and `.yaml` files directly under
 `.github/workflows/` skip the policy's `workflow_exempt_patterns`.
 Commit metadata uses the full blocking list.

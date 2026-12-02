@@ -98,6 +98,9 @@ def scan_identity(
         "|".join(patterns + workflow_exempt_patterns) or r"(?!)", flags
     )
     workflow_expression = re.compile("|".join(patterns) or r"(?!)", flags)
+    workflow_exempt_expression = re.compile(
+        "|".join(workflow_exempt_patterns) or r"(?!)", flags
+    )
     findings: List[Dict[str, Any]] = []
     max_bytes = int(policy["git"]["max_text_scan_bytes"])
     for change in scope["changes"]:
@@ -105,7 +108,8 @@ def scan_identity(
         if kind == "D":
             continue
         path = change["path"]
-        file_expression = workflow_expression if is_workflow_path(path) else expression
+        workflow = is_workflow_path(path)
+        file_expression = workflow_expression if workflow else expression
         match = file_expression.search(path) if kind in {"A", "C", "R"} else None
         if match:
             findings.append(
@@ -119,12 +123,18 @@ def scan_identity(
                     level="blocker",
                 )
             )
+        if kind == "R":
+            # Git scope reports exact renames. Only a move out of the
+            # workflow exemption makes any unchanged text newly subject to a rule.
+            if workflow or not is_workflow_path(change["old_path"]):
+                continue
+            file_expression = workflow_exempt_expression
         data = read_blob(repo, scope["head"], path, max_bytes)
         if data is None or compiled_format(data) or b"\0" in data[:8192]:
             continue
         text = data.decode("utf-8", errors="replace")
         for number, line in enumerate(text.splitlines(), 1):
-            if kind not in {"A", "C"} and number not in scope["changed_lines"].get(path, set()):
+            if kind not in {"A", "C", "R"} and number not in scope["changed_lines"].get(path, set()):
                 continue
             matched = file_expression.search(line)
             if not matched:

@@ -9,8 +9,9 @@ forbidden_patterns:
 # Skip these patterns in GitHub Actions workflow paths and contents.
 workflow_exempt_patterns:
   - "shaobo"
-  - '\bnmz[0-9]*\b'
-  - '\bbw[0-9]{3,4}\b'
+  - '\bnmz\b'
+  - '(?a:(?<![A-Za-z0-9])nmz[0-9]+(?![A-Za-z0-9]))'
+  - '(?a:(?<![A-Za-z0-9])bw[0-9]{3,4}(?![A-Za-z0-9]))'
 scan_targets:
   file_paths: true
   file_contents: true

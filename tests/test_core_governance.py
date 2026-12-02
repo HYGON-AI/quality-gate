@@ -118,6 +118,14 @@ class CoreGovernanceTests(unittest.TestCase):
         self.assertEqual(findings[0]['commit'], bad)
         self.assertIn(bad[:12], summary)
 
+    def test_identity_preserves_commit_body_containing_control_separators(self):
+        head = self.commit(body='Context\x1e\x1f\n\nNode: runner_bw151')
+        findings, _ = self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_COMMIT_BODY', 'blocker')],
+            head=head,
+        )
+        self.assertIn('bw151', findings[0]['evidence'])
+
     def test_wording_amd_output_is_advisory(self):
         self.write('src/hcu/runtime.py', 'print("AMD GPU with XGMI")\n')
         self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')] * 2, path='src/hcu/runtime.py', line=1)
@@ -143,6 +151,27 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('docs/archive-bw1100.txt', 'Updated notes.\n')
         (self.repo / 'docs/old-nmz4.txt').unlink()
         self.check(scan_identity, [])
+
+    def test_identity_exact_rename_checks_new_path_and_preserves_old_text(self):
+        self.write('legacy.txt', 'node=bw1100\n')
+        self.write('reference.txt', 'owner=shaobo\n')
+        self.base = self.commit()
+        self.git('mv', 'legacy.txt', 'archive.txt')
+        self.git('mv', 'reference.txt', 'runner_bw151.txt')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_PATH', 'blocker')],
+            path='runner_bw151.txt',
+        )
+
+    def test_identity_rename_out_of_workflow_checks_newly_applicable_rules(self):
+        workflow = '.github/workflows/ci.yml'
+        self.write(workflow, 'name: ' + FORBIDDEN + '\nruns-on: node_nmz4\n')
+        self.base = self.commit()
+        self.git('mv', workflow, 'former-workflow.txt')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path='former-workflow.txt', line=2,
+        )
 
     def test_identity_workflow_exemption_keeps_other_blockers(self):
         workflow = '.github/workflows/bw1100-shaobo.yml'
@@ -190,15 +219,21 @@ class CoreGovernanceTests(unittest.TestCase):
         )
 
     def test_identity_bandwidth_abbreviations_are_allowed(self):
-        self.write('bench/bw_measure.txt', 'webWorker busbw algBw nmz_adapter\n')
+        self.write(
+            'bench/bw_measure.txt',
+            'webWorker busbw algBw nmz_adapter drawbw151 teamNmz4 bw1100x\n',
+        )
         self.write('bench/bw.txt', 'bw = total_bytes / elapsed\nmode = "bw"\n')
-        self.write('docs/identifiers.txt', 'NMZ\nbw151\nBW1100\nNMZ4\n')
+        self.write(
+            'docs/identifiers.txt',
+            'NMZ\nbw151\nBW1100\nNMZ4\nrunner_bw151\nnode_nmz4\n节点BW1100已下线\n',
+        )
         head = self.commit(subject='perf: report average BW')
         findings, _ = self.check(
-            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * 4,
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * 7,
             head=head, path='docs/identifiers.txt',
         )
-        self.assertEqual([item['line'] for item in findings], [1, 2, 3, 4])
+        self.assertEqual([item['line'] for item in findings], list(range(1, 8)))
 
     def test_wording_identifiers_comments_allowed(self):
         self.write('src/compat.py', '# AMD XGMI compatibility\nAMDGPU_TARGETS = "gfx"\nCPU = "amd64"\n')
