@@ -105,7 +105,20 @@ def assert_clean_pr_passes(root: Path) -> None:
         "# {}\n# SPDX-License-Identifier: Apache-2.0\n"
         "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n".format(HYGON),
     )
-    run(["git", "add", "good.py"], repo)
+    workflow = ".github/workflows/runner-bw.yml"
+    write(
+        repo / workflow,
+        "name: NmZ and SHAOBO runner fixture\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  single:\n"
+        "    runs-on: hygon-bw1100-1card\n"
+        "    steps: [{run: echo ready}]\n"
+        "  multi:\n"
+        "    runs-on: hygon-bw1100-16card\n"
+        "    steps: [{run: echo ready}]\n",
+    )
+    run(["git", "add", "good.py", workflow], repo)
     run(["git", "commit", "-q", "-m", "feat(runtime): add supported value"], repo)
     head = run(["git", "rev-parse", "HEAD"], repo)
     summary, code = run_gate(arguments(repo, base, head, root / "clean.md"))

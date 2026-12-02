@@ -6,6 +6,8 @@ case_sensitive: false
 forbidden_patterns:
   - "s[u]gon"
   - "r[o]gon"
+# These literals are blocked except in .github/workflows/*.yml paths and contents.
+workflow_yml_exempt_terms:
   - "nmz"
   - "bw"
   - "shaobo"

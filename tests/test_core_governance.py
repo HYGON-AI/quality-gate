@@ -144,6 +144,26 @@ class CoreGovernanceTests(unittest.TestCase):
         (self.repo / 'docs/oldNMZ.txt').unlink()
         self.check(scan_identity, [])
 
+    def test_identity_workflow_yml_exemption_is_limited_to_selected_terms(self):
+        workflow = '.github/workflows/ci.yml'
+        self.write(workflow, 'name: hygon-bw1100 ' + FORBIDDEN + '\n')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=workflow, line=1,
+        )
+
+    def test_identity_workflow_yml_exemption_does_not_cover_other_paths(self):
+        paths = ('.github/workflows/ci.yaml', 'examples/.github/workflows/ci.yml')
+        for path in paths:
+            self.write(path, 'runs-on: hygon-bw1100-1card\n')
+        findings, _ = self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * len(paths),
+        )
+        self.assertCountEqual(
+            [(item['path'], item['line']) for item in findings],
+            [(path, 1) for path in paths],
+        )
+
     def test_wording_identifiers_comments_allowed(self):
         self.write('src/compat.py', '# AMD XGMI compatibility\nAMDGPU_TARGETS = "gfx"\nCPU = "amd64"\n')
         self.check(scan_sensitive_diff, [])

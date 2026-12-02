@@ -107,6 +107,7 @@ Checks / All required checks
 `Code compliance` 按不区分大小写的子串匹配
 [阻断名单](policies/brand/forbidden-identities-v1.yaml)，覆盖新增、复制或重命名后的路径、
 新增文本行，以及 PR 引入的提交元数据。命中时，该检查失败并在报告中标出位置。
+名单中配置为工作流例外的词，在 `.github/workflows/*.yml` 的文件路径和内容中跳过。
 
 普通 YAML 支持多文档和自定义标签的语法检查，不执行对象构造；明确语法错误、
 重复键仍阻断，Actions Workflow 必须为单文档映射。已识别的 Helm 模板提示需渲染

@@ -122,6 +122,8 @@ do not mechanically rename upstream copyrights, vendor backends or API/ABI contr
 [forbidden keyword list](policies/brand/forbidden-identities-v1.yaml) in paths
 added, copied, or renamed by the PR, added text lines, and commit metadata
 introduced by the PR. The report identifies the matching location.
+Terms marked as workflow exceptions in the policy are skipped in paths and
+contents matching `.github/workflows/*.yml`.
 
 Whole-repository open-source compliance audit skills, quality and security
 audit skills, history-rewrite skills, remediation reports, target repository

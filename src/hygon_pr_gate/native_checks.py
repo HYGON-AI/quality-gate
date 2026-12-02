@@ -88,20 +88,16 @@ def scan_identity(
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     brand = policy["brand_identity"]
     flags = 0 if brand.get("case_sensitive", False) else re.IGNORECASE
-    raw_patterns = [str(value) for value in brand.get("forbidden_patterns", [])]
-    if raw_patterns:
-        expression = re.compile(
-            "|".join("(?:{})".format(value) for value in raw_patterns),
-            flags,
-        )
-    else:
-        expression = re.compile(
-            "|".join(
-                re.escape(str(term))
-                for term in brand.get("forbidden_terms", [])
-            ),
-            flags,
-        )
+    patterns = [
+        "(?:{})".format(pattern) for pattern in brand.get("forbidden_patterns", [])
+    ] or [re.escape(str(term)) for term in brand.get("forbidden_terms", [])]
+    workflow_yml_exempt_patterns = [
+        re.escape(str(term)) for term in brand.get("workflow_yml_exempt_terms", [])
+    ]
+    expression = re.compile(
+        "|".join(patterns + workflow_yml_exempt_patterns) or r"(?!)", flags
+    )
+    workflow_yml_expression = re.compile("|".join(patterns) or r"(?!)", flags)
     findings: List[Dict[str, Any]] = []
     max_bytes = int(policy["git"]["max_text_scan_bytes"])
     for change in scope["changes"]:
@@ -109,7 +105,12 @@ def scan_identity(
         if kind == "D":
             continue
         path = change["path"]
-        match = expression.search(path) if kind in {"A", "C", "R"} else None
+        file_expression = (
+            workflow_yml_expression
+            if path.endswith(".yml") and is_workflow_path(path)
+            else expression
+        )
+        match = file_expression.search(path) if kind in {"A", "C", "R"} else None
         if match:
             findings.append(
                 finding(
@@ -129,7 +130,7 @@ def scan_identity(
         for number, line in enumerate(text.splitlines(), 1):
             if kind not in {"A", "C"} and number not in scope["changed_lines"].get(path, set()):
                 continue
-            matched = expression.search(line)
+            matched = file_expression.search(line)
             if not matched:
                 continue
             findings.append(
