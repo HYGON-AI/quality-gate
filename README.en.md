@@ -123,7 +123,8 @@ do not mechanically rename upstream copyrights, vendor backends or API/ABI contr
 added, copied, or renamed by the PR, added text lines, and commit metadata
 introduced by the PR. The report identifies the matching location.
 `nmz` matches a standalone word or a node name with a numeric suffix.
-`bw` matches whole node identifiers with a three- or four-digit suffix.
+`bw` blocks the exact node identifiers `bw1000`, `bw1100`, and `bw1101`,
+ignoring case.
 An underscore or surrounding non-ASCII text can delimit a node name. Adjacent
 ASCII letters and digits make it part of a longer identifier.
 Paths and contents of `.yml` and `.yaml` files directly under

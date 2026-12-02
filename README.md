@@ -107,8 +107,8 @@ Checks / All required checks
 `Code compliance` 按不区分大小写的规则匹配
 [阻断名单](policies/brand/forbidden-identities-v1.yaml)，覆盖新增、复制或重命名后的路径、
 新增文本行，以及 PR 引入的提交元数据。命中时，该检查失败并在报告中标出位置。
-`nmz` 匹配独立词或后接数字的节点名。`bw` 只匹配后接 3–4 位数字的完整节点编号。
-编号前后须有分隔，例如 `runner_bw151` 和 `节点nmz4` 会命中，紧邻英文字母或数字的更长标识符会跳过。
+`nmz` 匹配独立词或后接数字的节点名。`bw` 只拦截 `bw1000`、`bw1100` 和 `bw1101`，忽略大小写。
+编号前后须有分隔，例如 `runner_bw1101` 和 `节点nmz4` 会命中，紧邻英文字母或数字的更长标识符会跳过。
 根目录 `.github/workflows/` 下的 `.yml`
 和 `.yaml` 文件的路径和内容豁免 `workflow_exempt_blocking_patterns`。即使 PR 只改了工作流，
 提交的作者和提交者姓名、邮箱、标题及正文也要通过完整阻断名单的检查。

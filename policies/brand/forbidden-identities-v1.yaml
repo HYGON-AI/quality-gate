@@ -12,7 +12,7 @@ workflow_exempt_blocking_patterns:
   - "shaobo"
   - '\bnmz\b'
   - '(?a:(?<![A-Za-z0-9])nmz[0-9]+(?![A-Za-z0-9]))'
-  - '(?a:(?<![A-Za-z0-9])bw[0-9]{3,4}(?![A-Za-z0-9]))'
+  - '(?a:(?<![A-Za-z0-9])bw(?:1000|1100|1101)(?![A-Za-z0-9]))'
 scan_targets:
   file_paths: true
   file_contents: true
