@@ -206,10 +206,12 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write(workflow, 'name: ' + FORBIDDEN + '\nruns-on: node_nmz4\n')
         self.base = self.commit()
         self.git('mv', workflow, 'former-workflow.txt')
-        self.check(
+        findings, summary = self.check(
             scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
             path='former-workflow.txt', line=2,
         )
+        self.assertIn('该行内容未修改', findings[0]['evidence'])
+        self.assertIn('文件移出工作流豁免目录', summary)
 
     def test_identity_workflow_exemption_keeps_other_blockers(self):
         workflow = '.github/workflows/bw1100-shaobo.yml'

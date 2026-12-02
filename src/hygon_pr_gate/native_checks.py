@@ -92,7 +92,11 @@ def scan_identity(
         "(?:{})".format(pattern) for pattern in brand.get("forbidden_patterns", [])
     ] or [re.escape(str(term)) for term in brand.get("forbidden_terms", [])]
     workflow_exempt_patterns = [
-        "(?:{})".format(pattern) for pattern in brand.get("workflow_exempt_patterns", [])
+        "(?:{})".format(pattern)
+        for pattern in brand.get(
+            "workflow_exempt_blocking_patterns",
+            brand.get("workflow_exempt_patterns", []),
+        )
     ]
     expression = re.compile(
         "|".join(patterns + workflow_exempt_patterns) or r"(?!)", flags
@@ -140,13 +144,18 @@ def scan_identity(
             matched = file_expression.search(line)
             if not matched:
                 continue
+            evidence = "第 {} 行命中大小写不敏感的禁止词 {}".format(
+                number, matched.group(0)
+            )
+            if kind == "R":
+                evidence += "。该行内容未修改，文件移出工作流豁免目录后进入阻断范围。"
             findings.append(
                 finding(
                     "IDENTITY.FORBIDDEN_CONTENT",
                     "identity",
                     path,
                     "PR 新版本文件包含禁止的品牌身份",
-                    "第 {} 行命中大小写不敏感的禁止词 {}".format(number, matched.group(0)),
+                    evidence,
                     "删除或替换禁止身份；hygon 及 HYGON 邮箱允许保留。",
                     level="blocker",
                     line=number,

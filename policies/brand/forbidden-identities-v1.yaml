@@ -6,8 +6,9 @@ case_sensitive: false
 forbidden_patterns:
   - "s[u]gon"
   - "r[o]gon"
-# Skip these patterns in GitHub Actions workflow paths and contents.
-workflow_exempt_patterns:
+# Block these patterns in paths, contents, and commit metadata.
+# GitHub Actions workflow file paths and contents are exempt.
+workflow_exempt_blocking_patterns:
   - "shaobo"
   - '\bnmz\b'
   - '(?a:(?<![A-Za-z0-9])nmz[0-9]+(?![A-Za-z0-9]))'

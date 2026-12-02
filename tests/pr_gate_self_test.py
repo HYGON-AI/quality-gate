@@ -8,6 +8,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 import yaml
@@ -156,10 +158,18 @@ def assert_new_keywords_block_code_compliance(root: Path) -> None:
     args = arguments(repo, base, head, root / "blocked-keywords.md")
     args.checks = EXPECTED_WORKFLOW_CHECKS["governance-compliance-check"][1]
     args.display_name = "Code compliance"
-    summary, code = run_gate(args)
+    args.github_annotations = True
+    with redirect_stdout(StringIO()) as output:
+        summary, code = run_gate(args)
     content = summary.read_text(encoding="utf-8")
     assert code == 2, content
-    assert "Blockers / 阻断问题：3" in content
+    annotations = output.getvalue()
+    for rule in (
+        "IDENTITY.FORBIDDEN_PATH",
+        "IDENTITY.FORBIDDEN_CONTENT",
+        "IDENTITY.FORBIDDEN_COMMIT_SUBJECT",
+    ):
+        assert "title={}::".format(rule) in annotations
     assert "`tests/identifiers.txt` 第 1 行" in content
     assert "`docs/runner-bW1100.txt`" in content
     assert "Commit 标题包含禁止的品牌身份" in content

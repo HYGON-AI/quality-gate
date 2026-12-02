@@ -110,7 +110,9 @@ Checks / All required checks
 `nmz` 匹配独立词或后接数字的节点名。`bw` 只匹配后接 3–4 位数字的完整节点编号。
 编号前后须有分隔，例如 `runner_bw151` 和 `节点nmz4` 会命中，紧邻英文字母或数字的更长标识符会跳过。
 根目录 `.github/workflows/` 下的 `.yml`
-和 `.yaml` 文件在路径和内容中跳过策略的 `workflow_exempt_patterns`。提交元数据仍使用完整阻断名单。
+和 `.yaml` 文件的路径和内容豁免 `workflow_exempt_blocking_patterns`。即使 PR 只改了工作流，
+提交的作者和提交者姓名、邮箱、标题及正文也要通过完整阻断名单的检查。
+文件仅通过重命名移出豁免范围时，报告会注明命中行的内容未修改。
 
 普通 YAML 支持多文档和自定义标签的语法检查，不执行对象构造；明确语法错误、
 重复键仍阻断，Actions Workflow 必须为单文档映射。已识别的 Helm 模板提示需渲染

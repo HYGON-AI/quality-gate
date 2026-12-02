@@ -127,8 +127,11 @@ introduced by the PR. The report identifies the matching location.
 An underscore or surrounding non-ASCII text can delimit a node name. Adjacent
 ASCII letters and digits make it part of a longer identifier.
 Paths and contents of `.yml` and `.yaml` files directly under
-`.github/workflows/` skip the policy's `workflow_exempt_patterns`.
-Commit metadata uses the full blocking list.
+`.github/workflows/` are exempt from the policy's
+`workflow_exempt_blocking_patterns`. Commit author and committer names and
+emails, subjects, and bodies use the full blocking list, including for
+workflow-only PRs. Reports identify unchanged lines when a rename moves a
+file out of the workflow exemption.
 
 Whole-repository open-source compliance audit skills, quality and security
 audit skills, history-rewrite skills, remediation reports, target repository
