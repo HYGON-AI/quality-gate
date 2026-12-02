@@ -144,6 +144,44 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('src/identity.py', 'VALUE = "' + FORBIDDEN + '"\nOTHER = 2\n')
         self.check(scan_identity, [])
 
+    def test_identity_diff_uses_literal_filenames(self):
+        bracketed = 'docs/model[1].txt'
+        neighbor = 'docs/model1.txt'
+        self.write(bracketed, 'historical bw1100\nshared second\noriginal third\n')
+        self.write(neighbor, 'original first\nshared second\n')
+        self.base = self.commit()
+        self.write(bracketed, 'historical bw1100\nshared second\nchanged third\n')
+        self.write(neighbor, 'new node nmz4\nshared second\n')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=neighbor, line=1,
+        )
+
+    def test_identity_diff_ignores_color_and_interhunk_context(self):
+        path = 'nodes.txt'
+        self.write(path, 'original first\nhistorical bw1100\noriginal third\n')
+        self.base = self.commit()
+        self.write(path, 'changed first\nhistorical bw1100\nnew node nmz4\n')
+        head = self.commit()
+        for color in ('never', 'always'):
+            with self.subTest(color=color):
+                self.git('config', 'color.diff', color)
+                self.git('config', 'diff.interHunkContext', '1')
+                self.check(
+                    scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+                    head=head, path=path, line=3,
+                )
+
+    def test_identity_diff_and_file_scan_share_git_line_boundaries(self):
+        path = 'docs/lines.txt'
+        self.write(path, 'unchanged\u2028inline text\noriginal second\n')
+        self.base = self.commit()
+        self.write(path, 'unchanged\u2028inline text\nnew node bw151\n')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=path, line=2,
+        )
+
     def test_identity_existing_and_deleted_paths_are_not_new_findings(self):
         self.write('docs/archive-bw1100.txt', 'Original notes.\n')
         self.write('docs/old-nmz4.txt', 'Retired notes.\n')

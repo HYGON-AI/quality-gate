@@ -133,7 +133,8 @@ def scan_identity(
         if data is None or compiled_format(data) or b"\0" in data[:8192]:
             continue
         text = data.decode("utf-8", errors="replace")
-        for number, line in enumerate(text.splitlines(), 1):
+        # Match the LF-based line numbering in Git's diff.
+        for number, line in enumerate(text.split("\n"), 1):
             if kind not in {"A", "C", "R"} and number not in scope["changed_lines"].get(path, set()):
                 continue
             matched = file_expression.search(line)

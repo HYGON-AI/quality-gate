@@ -21,7 +21,7 @@ def git(repo: Path, *args: str, allowed: Tuple[int, ...] = (0,)) -> subprocess.C
     env = os.environ.copy()
     env["GIT_OPTIONAL_LOCKS"] = "0"
     completed = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        ["git", "-C", str(repo), "--literal-pathspecs", *args],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -104,6 +104,8 @@ def changed_lines(repo: Path, start: str, head: str, paths: Iterable[str]) -> Di
             repo,
             "diff",
             "--unified=0",
+            "--inter-hunk-context=0",
+            "--no-color",
             "--no-ext-diff",
             "--no-textconv",
             "--text",
@@ -113,7 +115,7 @@ def changed_lines(repo: Path, start: str, head: str, paths: Iterable[str]) -> Di
             path,
         ).stdout.decode("utf-8", errors="replace")
         lines: Set[int] = set()
-        for raw in output.splitlines():
+        for raw in output.split("\n"):
             match = HUNK_RE.match(raw)
             if not match:
                 continue
