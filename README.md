@@ -107,8 +107,8 @@ Checks / All required checks
 `Code compliance` 按不区分大小写的规则匹配
 [阻断名单](policies/brand/forbidden-identities-v1.yaml)，覆盖新增、复制或重命名后的路径、
 新增文本行，以及 PR 引入的提交元数据。命中时，该检查失败并在报告中标出位置。
-节点名匹配要求完整词边界。只有根目录 `.github/workflows/` 下的 `.yml` 和 `.yaml`
-工作流中，写在 `jobs.<job_id>.runs-on` 里的已批准字面量标签才豁免节点名检查。
+`nmz` 和 `bw` 的节点名匹配要求完整词边界。根目录 `.github/workflows/` 下的 `.yml`
+和 `.yaml` 文件在路径和内容中跳过策略的 `workflow_exempt_patterns`。提交元数据仍使用完整阻断名单。
 
 普通 YAML 支持多文档和自定义标签的语法检查，不执行对象构造；明确语法错误、
 重复键仍阻断，Actions Workflow 必须为单文档映射。已识别的 Helm 模板提示需渲染

@@ -106,24 +106,25 @@ def assert_clean_pr_passes(root: Path) -> None:
         "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n".format(HYGON),
     )
     write(
-        repo / ".github/workflows/runner.yml",
-        "name: Approved runner fixture\n"
+        repo / ".github/workflows/runner-nmz4.yml",
+        "name: Workflow keyword fixture\n"
         "on: [pull_request]\n"
         "jobs:\n"
         "  single:\n"
-        "    runs-on: hygon-bw1100-1card\n"
-        "    steps: [{run: echo ready}]\n",
+        "    runs-on: [hygon-bw1100-1card, nmz4]\n"
+        "    env: {OWNER: shaobo}\n"
+        "    steps: [{run: echo nmz4}]\n",
     )
     write(
-        repo / ".github/workflows/runners.yaml",
-        "name: Approved runners fixture\n"
+        repo / ".github/workflows/runners-bw1100-shaobo.yaml",
+        "name: Workflow keywords fixture\n"
         "on: [pull_request]\n"
         "jobs:\n"
         "  multi:\n"
         "    runs-on: [self-hosted, 'hygon-bw1100-16card']\n"
-        "    steps: [{run: echo ready}]\n"
+        "    steps: [{run: echo shaobo}]\n"
         "  group:\n"
-        "    runs-on: {group: local-runners, labels: \"hygon-bw1100-1card\"}\n"
+        "    runs-on: {group: local-runners, labels: nmz4}\n"
         "    steps: [{run: echo ready}]\n",
     )
     write(repo / "docs/webWorker.txt", "fixture\n")

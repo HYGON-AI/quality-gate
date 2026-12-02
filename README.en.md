@@ -122,9 +122,10 @@ do not mechanically rename upstream copyrights, vendor backends or API/ABI contr
 [forbidden keyword list](policies/brand/forbidden-identities-v1.yaml) in paths
 added, copied, or renamed by the PR, added text lines, and commit metadata
 introduced by the PR. The report identifies the matching location.
-Runner identities require full word boundaries. The runner identity check
-exempts only approved literal labels in `jobs.<job_id>.runs-on` in root
-`.github/workflows/` files with a `.yml` or `.yaml` extension.
+The `nmz` and `bw` runner identity patterns require full word boundaries.
+Paths and contents of `.yml` and `.yaml` files directly under
+`.github/workflows/` skip the policy's `workflow_exempt_patterns`.
+Commit metadata uses the full blocking list.
 
 Whole-repository open-source compliance audit skills, quality and security
 audit skills, history-rewrite skills, remediation reports, target repository

@@ -144,8 +144,8 @@ class CoreGovernanceTests(unittest.TestCase):
         (self.repo / 'docs/old-nmz4.txt').unlink()
         self.check(scan_identity, [])
 
-    def test_identity_workflow_runner_exemption_is_limited_to_label(self):
-        workflow = '.github/workflows/bw1100.yml'
+    def test_identity_workflow_exemption_keeps_other_blockers(self):
+        workflow = '.github/workflows/bw1100-shaobo.yml'
         self.write(
             workflow,
             'jobs:\n'
@@ -158,35 +158,35 @@ class CoreGovernanceTests(unittest.TestCase):
         )
         findings, _ = self.check(
             scan_identity,
-            [('IDENTITY.FORBIDDEN_PATH', 'blocker')]
-            + [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * 4,
-            path=workflow,
+            [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=workflow, line=7,
         )
-        self.assertEqual([item.get('line') for item in findings], [None, 3, 4, 6, 7])
-        self.assertIn('nmz4', findings[1]['evidence'])
+        self.assertIn(FORBIDDEN, findings[0]['evidence'])
 
-    def test_identity_workflow_runner_exemption_does_not_cover_unapproved_labels(self):
+    def test_identity_workflow_exemption_does_not_cover_other_paths(self):
         yaml_job = 'jobs:\n  check:\n    runs-on: {}\n'
-        self.write('.github/workflows/ci.yaml', yaml_job.format('hygon-bw1100-2card'))
-        self.write('examples/.github/workflows/ci.yml', yaml_job.format('hygon-bw1100-1card'))
+        paths = (
+            '.github/workflows/ci.txt',
+            '.github/workflows/nested/ci.yml',
+            'examples/.github/workflows/ci.yml',
+        )
+        for path in paths:
+            self.write(path, yaml_job.format('hygon-bw1100-1card'))
         findings, _ = self.check(
-            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * 2,
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * len(paths),
         )
         self.assertCountEqual(
             [(item['path'], item['line']) for item in findings],
-            [('.github/workflows/ci.yaml', 3), ('examples/.github/workflows/ci.yml', 3)],
+            [(path, 3) for path in paths],
         )
 
-    def test_identity_workflow_runner_alias_does_not_exempt_label_declaration(self):
-        workflow = '.github/workflows/ci.yaml'
-        self.write(
-            workflow,
-            'env: {RUNNER: &pool hygon-bw1100-1card}\n'
-            'jobs:\n  check:\n    runs-on: *pool\n',
-        )
+    def test_identity_workflow_exemption_does_not_cover_commit_metadata(self):
+        self.write('.github/workflows/ci.yaml', 'jobs:\n  check:\n    runs-on: nmz4\n')
+        head = self.commit(subject='test: use nmz4 runner')
         self.check(
-            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
-            path=workflow, line=1,
+            scan_identity,
+            [('IDENTITY.FORBIDDEN_COMMIT_SUBJECT', 'blocker')],
+            head=head,
         )
 
     def test_identity_keyword_boundaries_keep_standalone_keywords(self):

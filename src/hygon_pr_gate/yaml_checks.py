@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Inspect YAML syntax and source locations without constructing objects."""
+"""Syntax-only YAML stream validation; never construct application objects."""
 import re
 from pathlib import PurePosixPath
 
@@ -51,59 +51,6 @@ def validate_yaml(text, workflow=False):
 
     for document in documents:
         visit(document)
-    return documents
-
-
-def _mapping_value(mapping, name):
-    if isinstance(mapping, yaml.MappingNode):
-        for key, value in mapping.value:
-            if (
-                isinstance(key, yaml.ScalarNode)
-                and key.value == name
-                and value.start_mark.index >= key.end_mark.index
-            ):
-                return value
-    return None
-
-
-def approved_runner_label_spans(text, approved_labels):
-    """Return one-based lines and column ranges for approved literal labels."""
-    if not any(label in text for label in approved_labels):
-        return {}
-    try:
-        document, = validate_yaml(text, workflow=True)
-    except (yaml.YAMLError, RecursionError):
-        return {}
-
-    jobs = _mapping_value(document, 'jobs')
-    if not isinstance(jobs, yaml.MappingNode):
-        return {}
-
-    spans = {}
-    for key, job in jobs.value:
-        # Composed YAML resolves aliases to their original source marks.
-        if job.start_mark.index < key.end_mark.index:
-            continue
-        labels = _mapping_value(job, 'runs-on')
-        if isinstance(labels, yaml.MappingNode):
-            labels = _mapping_value(labels, 'labels')
-        if labels is None:
-            continue
-        candidates = labels.value if isinstance(labels, yaml.SequenceNode) else [labels]
-        for candidate in candidates:
-            if (
-                not isinstance(candidate, yaml.ScalarNode)
-                or candidate.value not in approved_labels
-            ):
-                continue
-            start, end = candidate.start_mark, candidate.end_mark
-            if start.index < labels.start_mark.index or start.line != end.line:
-                continue
-            literal = text[start.index:end.index]
-            value = candidate.value
-            if literal in (value, "'" + value + "'", '"' + value + '"'):
-                spans.setdefault(start.line + 1, []).append((start.column, end.column))
-    return spans
 
 
 def comment_only_change(before, after):
