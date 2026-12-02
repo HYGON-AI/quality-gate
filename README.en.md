@@ -122,7 +122,8 @@ do not mechanically rename upstream copyrights, vendor backends or API/ABI contr
 [forbidden keyword list](policies/brand/forbidden-identities-v1.yaml) in paths
 added, copied, or renamed by the PR, added text lines, and commit metadata
 introduced by the PR. The report identifies the matching location.
-The `nmz` and `bw` runner identity patterns require full word boundaries.
+`nmz` matches a standalone word or a node name with a numeric suffix.
+`bw` matches whole node identifiers with a three- or four-digit suffix.
 Paths and contents of `.yml` and `.yaml` files directly under
 `.github/workflows/` skip the policy's `workflow_exempt_patterns`.
 Commit metadata uses the full blocking list.

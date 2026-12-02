@@ -10,7 +10,7 @@ forbidden_patterns:
 workflow_exempt_patterns:
   - "shaobo"
   - '\bnmz[0-9]*\b'
-  - '\bbw(?:[0-9]{3,4})?\b'
+  - '\bbw[0-9]{3,4}\b'
 scan_targets:
   file_paths: true
   file_contents: true

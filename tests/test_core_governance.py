@@ -189,12 +189,14 @@ class CoreGovernanceTests(unittest.TestCase):
             head=head,
         )
 
-    def test_identity_keyword_boundaries_keep_standalone_keywords(self):
+    def test_identity_bandwidth_abbreviations_are_allowed(self):
         self.write('bench/bw_measure.txt', 'webWorker busbw algBw nmz_adapter\n')
-        self.write('docs/identifiers.txt', 'bw\nNMZ\nbw1000\nNMZ4\n')
+        self.write('bench/bw.txt', 'bw = total_bytes / elapsed\nmode = "bw"\n')
+        self.write('docs/identifiers.txt', 'NMZ\nbw151\nBW1100\nNMZ4\n')
+        head = self.commit(subject='perf: report average BW')
         findings, _ = self.check(
             scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * 4,
-            path='docs/identifiers.txt',
+            head=head, path='docs/identifiers.txt',
         )
         self.assertEqual([item['line'] for item in findings], [1, 2, 3, 4])
 

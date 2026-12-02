@@ -103,7 +103,10 @@ def assert_clean_pr_passes(root: Path) -> None:
     write(
         repo / "good.py",
         "# {}\n# SPDX-License-Identifier: Apache-2.0\n"
-        "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n".format(HYGON),
+        "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n"
+        "bw = total_bytes / elapsed\n"
+        "with open('report.bin', 'bw') as f:\n"
+        "    f.write(b'report')\n".format(HYGON),
     )
     write(
         repo / ".github/workflows/runner-nmz4.yml",
