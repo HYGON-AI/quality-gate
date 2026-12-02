@@ -105,8 +105,11 @@ def scan_identity(
     findings: List[Dict[str, Any]] = []
     max_bytes = int(policy["git"]["max_text_scan_bytes"])
     for change in scope["changes"]:
+        kind = change["kind"]
+        if kind == "D":
+            continue
         path = change["path"]
-        match = expression.search(path)
+        match = expression.search(path) if kind in {"A", "C", "R"} else None
         if match:
             findings.append(
                 finding(
@@ -119,14 +122,12 @@ def scan_identity(
                     level="blocker",
                 )
             )
-        if change["kind"] == "D":
-            continue
         data = read_blob(repo, scope["head"], path, max_bytes)
         if data is None or compiled_format(data) or b"\0" in data[:8192]:
             continue
         text = data.decode("utf-8", errors="replace")
         for number, line in enumerate(text.splitlines(), 1):
-            if change["kind"] not in {"A", "C"} and number not in scope["changed_lines"].get(path, set()):
+            if kind not in {"A", "C"} and number not in scope["changed_lines"].get(path, set()):
                 continue
             matched = expression.search(line)
             if not matched:

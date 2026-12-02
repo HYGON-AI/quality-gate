@@ -104,6 +104,10 @@ Checks / All required checks
 原版权声明破坏、不受支持的 SPDX 新增。密钥及 DCU/AMD/XGMI 词法命中仅提示，
 不得据此机械修改上游版权、真实后端和 API/ABI 名称。
 
+`Code compliance` 按不区分大小写的子串匹配
+[阻断名单](policies/brand/forbidden-identities-v1.yaml)，覆盖新增、复制或重命名后的路径、
+新增文本行，以及 PR 引入的提交元数据。命中时，该检查失败并在报告中标出位置。
+
 普通 YAML 支持多文档和自定义标签的语法检查，不执行对象构造；明确语法错误、
 重复键仍阻断，Actions Workflow 必须为单文档映射。已识别的 Helm 模板提示需渲染
 验证，不宣称模板已通过。仅改注释且其余内容完全不变的已有语法问题降为提示；

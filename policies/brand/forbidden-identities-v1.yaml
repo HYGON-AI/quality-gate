@@ -6,6 +6,9 @@ case_sensitive: false
 forbidden_patterns:
   - "s[u]gon"
   - "r[o]gon"
+  - "nmz"
+  - "bw"
+  - "shaobo"
 allowed_terms:
   - hygon
 scan_targets:

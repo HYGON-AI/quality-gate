@@ -136,6 +136,14 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('src/identity.py', 'VALUE = "' + FORBIDDEN + '"\nOTHER = 2\n')
         self.check(scan_identity, [])
 
+    def test_identity_existing_and_deleted_paths_are_not_new_findings(self):
+        self.write('docs/archiveBW.txt', 'Original notes.\n')
+        self.write('docs/oldNMZ.txt', 'Retired notes.\n')
+        self.base = self.commit()
+        self.write('docs/archiveBW.txt', 'Updated notes.\n')
+        (self.repo / 'docs/oldNMZ.txt').unlink()
+        self.check(scan_identity, [])
+
     def test_wording_identifiers_comments_allowed(self):
         self.write('src/compat.py', '# AMD XGMI compatibility\nAMDGPU_TARGETS = "gfx"\nCPU = "amd64"\n')
         self.check(scan_sensitive_diff, [])

@@ -117,6 +117,29 @@ def assert_clean_pr_passes(root: Path) -> None:
     assert "Blockers / 阻断问题：0" in content
 
 
+def assert_new_keywords_block_code_compliance(root: Path) -> None:
+    repo = root / "blocked-keywords"
+    repo.mkdir()
+    base = initialize(repo)
+    write(repo / "tests/identifiers.txt", "owner=teamNmZ42\n")
+    write(repo / "docs/webWorker.txt", "fixture\n")
+    run(["git", "add", "."], repo)
+    run(["git", "commit", "-q", "-m", "test: owner sHaObO"], repo)
+    head = run(["git", "rev-parse", "HEAD"], repo)
+    args = arguments(repo, base, head, root / "blocked-keywords.md")
+    args.checks = EXPECTED_WORKFLOW_CHECKS["governance-compliance-check"][1]
+    args.display_name = "Code compliance"
+    summary, code = run_gate(args)
+    content = summary.read_text(encoding="utf-8")
+    assert code == 2, content
+    assert "Blockers / 阻断问题：3" in content
+    assert "`tests/identifiers.txt` 第 1 行" in content
+    assert "`docs/webWorker.txt`" in content
+    assert "Commit 标题包含禁止的品牌身份" in content
+    for matched_text in ("NmZ", "bW", "sHaObO"):
+        assert matched_text in content
+
+
 def assert_clear_violations_block(root: Path) -> None:
     repo = root / "blocked"
     repo.mkdir()
@@ -887,6 +910,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="hygon-pr-gate-test-") as directory:
         root = Path(directory)
         assert_clean_pr_passes(root)
+        assert_new_keywords_block_code_compliance(root)
         assert_clear_violations_block(root)
         assert_replacement_character_blocks(root)
         assert_existing_debt_is_not_blocked(root)
