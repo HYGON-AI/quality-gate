@@ -105,20 +105,30 @@ def assert_clean_pr_passes(root: Path) -> None:
         "# {}\n# SPDX-License-Identifier: Apache-2.0\n"
         "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n".format(HYGON),
     )
-    workflow = ".github/workflows/runner-bw.yml"
     write(
-        repo / workflow,
-        "name: NmZ and SHAOBO runner fixture\n"
+        repo / ".github/workflows/runner.yml",
+        "name: Approved runner fixture\n"
         "on: [pull_request]\n"
         "jobs:\n"
         "  single:\n"
         "    runs-on: hygon-bw1100-1card\n"
-        "    steps: [{run: echo ready}]\n"
-        "  multi:\n"
-        "    runs-on: hygon-bw1100-16card\n"
         "    steps: [{run: echo ready}]\n",
     )
-    run(["git", "add", "good.py", workflow], repo)
+    write(
+        repo / ".github/workflows/runners.yaml",
+        "name: Approved runners fixture\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  multi:\n"
+        "    runs-on: [self-hosted, 'hygon-bw1100-16card']\n"
+        "    steps: [{run: echo ready}]\n"
+        "  group:\n"
+        "    runs-on: {group: local-runners, labels: \"hygon-bw1100-1card\"}\n"
+        "    steps: [{run: echo ready}]\n",
+    )
+    write(repo / "docs/webWorker.txt", "fixture\n")
+    write(repo / "bench/bw_measure.txt", "busbw=12.3\nalgBw=4\nteamNmZ42=5\n")
+    run(["git", "add", "."], repo)
     run(["git", "commit", "-q", "-m", "feat(runtime): add supported value"], repo)
     head = run(["git", "rev-parse", "HEAD"], repo)
     summary, code = run_gate(arguments(repo, base, head, root / "clean.md"))
@@ -134,8 +144,8 @@ def assert_new_keywords_block_code_compliance(root: Path) -> None:
     repo = root / "blocked-keywords"
     repo.mkdir()
     base = initialize(repo)
-    write(repo / "tests/identifiers.txt", "owner=teamNmZ42\n")
-    write(repo / "docs/webWorker.txt", "fixture\n")
+    write(repo / "tests/identifiers.txt", "owner=team-NmZ42\n")
+    write(repo / "docs/runner-bW1100.txt", "fixture\n")
     run(["git", "add", "."], repo)
     run(["git", "commit", "-q", "-m", "test: owner sHaObO"], repo)
     head = run(["git", "rev-parse", "HEAD"], repo)
@@ -147,9 +157,9 @@ def assert_new_keywords_block_code_compliance(root: Path) -> None:
     assert code == 2, content
     assert "Blockers / 阻断问题：3" in content
     assert "`tests/identifiers.txt` 第 1 行" in content
-    assert "`docs/webWorker.txt`" in content
+    assert "`docs/runner-bW1100.txt`" in content
     assert "Commit 标题包含禁止的品牌身份" in content
-    for matched_text in ("NmZ", "bW", "sHaObO"):
+    for matched_text in ("NmZ42", "bW1100", "sHaObO"):
         assert matched_text in content
 
 

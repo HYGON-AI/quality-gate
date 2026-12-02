@@ -17,7 +17,13 @@ from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import blob_size, mode, read_blob
 from .artifacts import compiled_format
-from .yaml_checks import validate_yaml, is_template, is_workflow_path, comment_only_change
+from .yaml_checks import (
+    approved_runner_label_spans,
+    comment_only_change,
+    is_template,
+    is_workflow_path,
+    validate_yaml,
+)
 from .header_notices import (comment_header, declarations, contains_declaration,
                              traditional_notices, preserves_traditional)
 
@@ -91,13 +97,12 @@ def scan_identity(
     patterns = [
         "(?:{})".format(pattern) for pattern in brand.get("forbidden_patterns", [])
     ] or [re.escape(str(term)) for term in brand.get("forbidden_terms", [])]
-    workflow_yml_exempt_patterns = [
-        re.escape(str(term)) for term in brand.get("workflow_yml_exempt_terms", [])
+    runner_patterns = [
+        "(?:{})".format(pattern) for pattern in brand.get("runner_identity_patterns", [])
     ]
-    expression = re.compile(
-        "|".join(patterns + workflow_yml_exempt_patterns) or r"(?!)", flags
-    )
-    workflow_yml_expression = re.compile("|".join(patterns) or r"(?!)", flags)
+    expression = re.compile("|".join(patterns + runner_patterns) or r"(?!)", flags)
+    brand_expression = re.compile("|".join(patterns) or r"(?!)", flags)
+    approved_labels = set(brand.get("approved_workflow_runner_labels", []))
     findings: List[Dict[str, Any]] = []
     max_bytes = int(policy["git"]["max_text_scan_bytes"])
     for change in scope["changes"]:
@@ -105,12 +110,7 @@ def scan_identity(
         if kind == "D":
             continue
         path = change["path"]
-        file_expression = (
-            workflow_yml_expression
-            if path.endswith(".yml") and is_workflow_path(path)
-            else expression
-        )
-        match = file_expression.search(path) if kind in {"A", "C", "R"} else None
+        match = expression.search(path) if kind in {"A", "C", "R"} else None
         if match:
             findings.append(
                 finding(
@@ -127,10 +127,22 @@ def scan_identity(
         if data is None or compiled_format(data) or b"\0" in data[:8192]:
             continue
         text = data.decode("utf-8", errors="replace")
+        approved_spans = (
+            approved_runner_label_spans(text, approved_labels)
+            if is_workflow_path(path)
+            else {}
+        )
         for number, line in enumerate(text.splitlines(), 1):
             if kind not in {"A", "C"} and number not in scope["changed_lines"].get(path, set()):
                 continue
-            matched = file_expression.search(line)
+            matched = expression.search(line)
+            if matched and number in approved_spans:
+                screened_line = line
+                for start, end in approved_spans[number]:
+                    screened_line = (
+                        screened_line[:start] + " " * (end - start) + screened_line[end:]
+                    )
+                matched = brand_expression.search(line) or expression.search(screened_line)
             if not matched:
                 continue
             findings.append(

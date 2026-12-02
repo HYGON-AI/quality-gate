@@ -6,13 +6,15 @@ case_sensitive: false
 forbidden_patterns:
   - "s[u]gon"
   - "r[o]gon"
-# These literals are blocked except in .github/workflows/*.yml paths and contents.
-workflow_yml_exempt_terms:
-  - "nmz"
-  - "bw"
   - "shaobo"
-allowed_terms:
-  - hygon
+# Match whole identifiers and the known node-name formats.
+runner_identity_patterns:
+  - '\bnmz[0-9]*\b'
+  - '\bbw(?:[0-9]{3,4})?\b'
+# Only literal job runner labels may be exempt from runner_identity_patterns.
+approved_workflow_runner_labels:
+  - hygon-bw1100-1card
+  - hygon-bw1100-16card
 scan_targets:
   file_paths: true
   file_contents: true

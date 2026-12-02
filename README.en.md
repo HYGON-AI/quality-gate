@@ -118,12 +118,13 @@ definite syntax errors, legal-file or original-header damage, unsupported SPDX
 additions. Lexical DCU/AMD/XGMI matches are advisory;
 do not mechanically rename upstream copyrights, vendor backends or API/ABI contracts.
 
-`Code compliance` blocks case-insensitive substring matches from the
+`Code compliance` blocks case-insensitive matches from the
 [forbidden keyword list](policies/brand/forbidden-identities-v1.yaml) in paths
 added, copied, or renamed by the PR, added text lines, and commit metadata
 introduced by the PR. The report identifies the matching location.
-Terms marked as workflow exceptions in the policy are skipped in paths and
-contents matching `.github/workflows/*.yml`.
+Runner identities require full word boundaries. The runner identity check
+exempts only approved literal labels in `jobs.<job_id>.runs-on` in root
+`.github/workflows/` files with a `.yml` or `.yaml` extension.
 
 Whole-repository open-source compliance audit skills, quality and security
 audit skills, history-rewrite skills, remediation reports, target repository
