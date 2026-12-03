@@ -8,6 +8,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 import yaml
@@ -103,9 +105,36 @@ def assert_clean_pr_passes(root: Path) -> None:
     write(
         repo / "good.py",
         "# {}\n# SPDX-License-Identifier: Apache-2.0\n"
-        "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n".format(HYGON),
+        "VALUE = 2\nEXAMPLE = 'SPDX-License-Identifier: GPL-3.0'\n"
+        "bw = total_bytes / elapsed\n"
+        "with open('report.bin', 'bw') as f:\n"
+        "    f.write(b'report')\n".format(HYGON),
     )
-    run(["git", "add", "good.py"], repo)
+    write(
+        repo / ".github/workflows/runner-nmz4.yml",
+        "name: Workflow keyword fixture\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  single:\n"
+        "    runs-on: [hygon-bw1100-1card, nmz4]\n"
+        "    env: {OWNER: shaobo}\n"
+        "    steps: [{run: echo nmz4}]\n",
+    )
+    write(
+        repo / ".github/workflows/runners-bw1100-shaobo.yaml",
+        "name: Workflow keywords fixture\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  multi:\n"
+        "    runs-on: [self-hosted, 'hygon-bw1100-16card']\n"
+        "    steps: [{run: echo shaobo}]\n"
+        "  group:\n"
+        "    runs-on: {group: local-runners, labels: nmz4}\n"
+        "    steps: [{run: echo ready}]\n",
+    )
+    write(repo / "docs/webWorker.txt", "fixture\n")
+    write(repo / "bench/bw_measure.txt", "busbw=12.3\nalgBw=4\nteamNmZ42=5\n")
+    run(["git", "add", "."], repo)
     run(["git", "commit", "-q", "-m", "feat(runtime): add supported value"], repo)
     head = run(["git", "rev-parse", "HEAD"], repo)
     summary, code = run_gate(arguments(repo, base, head, root / "clean.md"))
@@ -115,6 +144,37 @@ def assert_clean_pr_passes(root: Path) -> None:
     assert "Check / 检查项：`All Checks`（全部检查）" in content
     assert "内置预检通过，完整门禁未执行" in content
     assert "Blockers / 阻断问题：0" in content
+
+
+def assert_new_keywords_block_code_compliance(root: Path) -> None:
+    repo = root / "blocked-keywords"
+    repo.mkdir()
+    base = initialize(repo)
+    write(repo / "tests/identifiers.txt", "owner=team-NmZ42\n")
+    write(repo / "docs/runner-bW1100.txt", "fixture\n")
+    run(["git", "add", "."], repo)
+    run(["git", "commit", "-q", "-m", "test: owner sHaObO"], repo)
+    head = run(["git", "rev-parse", "HEAD"], repo)
+    args = arguments(repo, base, head, root / "blocked-keywords.md")
+    args.checks = EXPECTED_WORKFLOW_CHECKS["governance-compliance-check"][1]
+    args.display_name = "Code compliance"
+    args.github_annotations = True
+    with redirect_stdout(StringIO()) as output:
+        summary, code = run_gate(args)
+    content = summary.read_text(encoding="utf-8")
+    assert code == 2, content
+    annotations = output.getvalue()
+    for rule in (
+        "IDENTITY.FORBIDDEN_PATH",
+        "IDENTITY.FORBIDDEN_CONTENT",
+        "IDENTITY.FORBIDDEN_COMMIT_SUBJECT",
+    ):
+        assert "title={}::".format(rule) in annotations
+    assert "`tests/identifiers.txt` 第 1 行" in content
+    assert "`docs/runner-bW1100.txt`" in content
+    assert "Commit 标题包含禁止的品牌身份" in content
+    for matched_text in ("NmZ42", "bW1100", "sHaObO"):
+        assert matched_text in content
 
 
 def assert_clear_violations_block(root: Path) -> None:
@@ -887,6 +947,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="hygon-pr-gate-test-") as directory:
         root = Path(directory)
         assert_clean_pr_passes(root)
+        assert_new_keywords_block_code_compliance(root)
         assert_clear_violations_block(root)
         assert_replacement_character_blocks(root)
         assert_existing_debt_is_not_blocked(root)

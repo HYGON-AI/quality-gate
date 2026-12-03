@@ -15,9 +15,11 @@ import yaml
 
 from hygon_quality_security.models import finding, scanner_status
 
-from .git_scope import blob_size, mode, read_blob
-from .artifacts import compiled_format
-from .yaml_checks import validate_yaml, is_template, is_workflow_path, comment_only_change
+from .git_scope import blob_size, mode, read_blob, read_blob_prefix
+from .artifacts import (
+    ARTIFACT_HEADER_BYTES, compiled_format, mask_notebook_images, raster_image_format, review_artifact_format,
+)
+from .yaml_checks import validate_yaml, is_template, is_workflow_path, comment_only_change, workflow_references
 from .header_notices import (comment_header, declarations, contains_declaration,
                              traditional_notices, preserves_traditional)
 
@@ -29,7 +31,6 @@ SPDX_RE = re.compile(
     r"SPDX-License-Identifier:\s*([^\r\n*]+?)\s*(?:\*/)?\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
-USES_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*['\"]?([^\s'\"]+)", re.IGNORECASE)
 PINNED_USES_RE = re.compile(r"^[^@\s]+@[0-9a-fA-F]{40}$")
 TEXT_EXTENSIONS = {
     ".bzl", ".c", ".cc", ".cmake", ".cpp", ".cu", ".cuh", ".cxx",
@@ -88,25 +89,36 @@ def scan_identity(
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     brand = policy["brand_identity"]
     flags = 0 if brand.get("case_sensitive", False) else re.IGNORECASE
-    raw_patterns = [str(value) for value in brand.get("forbidden_patterns", [])]
-    if raw_patterns:
-        expression = re.compile(
-            "|".join("(?:{})".format(value) for value in raw_patterns),
-            flags,
+    patterns = [
+        "(?:{})".format(pattern) for pattern in brand.get("forbidden_patterns", [])
+    ] or [re.escape(str(term)) for term in brand.get("forbidden_terms", [])]
+    workflow_exempt_patterns = [
+        "(?:{})".format(pattern)
+        for pattern in brand.get(
+            "workflow_exempt_blocking_patterns",
+            brand.get("workflow_exempt_patterns", []),
         )
-    else:
-        expression = re.compile(
-            "|".join(
-                re.escape(str(term))
-                for term in brand.get("forbidden_terms", [])
-            ),
-            flags,
-        )
+    ]
+    expression = re.compile(
+        "|".join(patterns + workflow_exempt_patterns) or r"(?!)", flags
+    )
+    workflow_expression = re.compile("|".join(patterns) or r"(?!)", flags)
+    workflow_exempt_expression = re.compile(
+        "|".join(workflow_exempt_patterns) or r"(?!)", flags
+    )
     findings: List[Dict[str, Any]] = []
+    unreadable: List[str] = []
+    skipped_images: List[str] = []
     max_bytes = int(policy["git"]["max_text_scan_bytes"])
+    head = scope["head"]
     for change in scope["changes"]:
+        kind = change["kind"]
+        if kind == "D":
+            continue
         path = change["path"]
-        match = expression.search(path)
+        workflow = is_workflow_path(path)
+        file_expression = workflow_expression if workflow else expression
+        match = file_expression.search(path) if kind in {"A", "C", "R"} else None
         if match:
             findings.append(
                 finding(
@@ -119,25 +131,64 @@ def scan_identity(
                     level="blocker",
                 )
             )
-        if change["kind"] == "D":
-            continue
-        data = read_blob(repo, scope["head"], path, max_bytes)
-        if data is None or compiled_format(data) or b"\0" in data[:8192]:
-            continue
-        text = data.decode("utf-8", errors="replace")
-        for number, line in enumerate(text.splitlines(), 1):
-            if change["kind"] not in {"A", "C"} and number not in scope["changed_lines"].get(path, set()):
+        if kind == "R":
+            # Git scope reports exact renames. Only a move out of the
+            # workflow exemption makes any unchanged text newly subject to a rule.
+            if workflow or not is_workflow_path(change["old_path"]):
                 continue
-            matched = expression.search(line)
+            file_expression = workflow_exempt_expression
+        data = read_blob(repo, head, path, max_bytes)
+        header = data
+        if data is None:
+            if mode(repo, head, path) == "160000":
+                continue
+            size = blob_size(repo, head, path)
+            if size is None or size <= max_bytes:
+                unreadable.append("{}：无法读取目标提交中的文件内容".format(path))
+                continue
+            header = read_blob_prefix(repo, head, path, limit=ARTIFACT_HEADER_BYTES)
+        image = raster_image_format(header)
+        if image:
+            skipped_images.append("{}（{}）".format(path, image))
+            continue
+        if compiled_format(header) or review_artifact_format(path, header):
+            continue
+        if data is None:
+            unreadable.append("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, max_bytes))
+            continue
+        if b"\0" in data:
+            unreadable.append("{}：无法按文本检查的二进制内容".format(path))
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            unreadable.append("{}：内容不是有效 UTF-8".format(path))
+            continue
+        if PurePosixPath(path).suffix.lower() == ".ipynb":
+            try:
+                text = mask_notebook_images(text)
+            except ValueError as error:
+                unreadable.append("{}：{}".format(path, error))
+                continue
+        # Match the LF-based line numbering in Git's diff.
+        for number, line in enumerate(text.split("\n"), 1):
+            if kind not in {"A", "C", "R"} and number not in scope["changed_lines"].get(path, set()):
+                continue
+            matched = file_expression.search(line)
             if not matched:
                 continue
+            evidence = "第 {} 行命中大小写不敏感的禁止词 {}".format(
+                number, matched.group(0)
+            )
+            if kind == "R":
+                evidence += "。该行内容未修改，文件移出工作流豁免目录后进入阻断范围。"
             findings.append(
                 finding(
                     "IDENTITY.FORBIDDEN_CONTENT",
                     "identity",
                     path,
                     "PR 新版本文件包含禁止的品牌身份",
-                    "第 {} 行命中大小写不敏感的禁止词 {}".format(number, matched.group(0)),
+                    evidence,
                     "删除或替换禁止身份；hygon 及 HYGON 邮箱允许保留。",
                     level="blocker",
                     line=number,
@@ -168,7 +219,13 @@ def scan_identity(
                     commit=commit["commit"],
                 )
             )
-    return findings, _status("identity", "变更路径、文件内容和 PR 引入的全部 Commit 元数据", findings)
+    detail = "变更路径、文件内容和 PR 引入的全部 Commit 元数据"
+    if skipped_images:
+        detail += "\n已跳过图片内容扫描：\n" + "\n".join(skipped_images)
+    if unreadable:
+        detail += "\n品牌字段检查未完成：\n" + "\n".join(unreadable)
+        return findings, scanner_status("identity", "failed", detail=detail, finding_count=len(findings))
+    return findings, _status("identity", detail, findings)
 
 
 def scan_git_and_encoding(
@@ -276,7 +333,7 @@ def scan_git_and_encoding(
                 )
             )
             continue
-        for line_number, line in enumerate(text.splitlines(), 1):
+        for line_number, line in enumerate(text.split("\n"), 1):
             if "\ufffd" not in line:
                 continue
             if change["kind"] not in {"A", "C"} and line_number not in scope["changed_lines"].get(path, set()):
@@ -361,6 +418,7 @@ def scan_syntax_and_workflows(
                         line=error.lineno,
                     )
                 )
+        workflow_document = None
         if suffix in {".yaml", ".yml"}:
             if is_template(path, text):
                 findings.append(finding(
@@ -370,7 +428,10 @@ def scan_syntax_and_workflows(
                     level='advisory'))
                 continue
             try:
-                validate_yaml(text, workflow=is_workflow_path(path))
+                workflow = is_workflow_path(path)
+                documents = validate_yaml(text, workflow=workflow)
+                if workflow:
+                    workflow_document = documents[0]
             except yaml.YAMLError as error:
                 mark = getattr(error, "problem_mark", None)
                 findings.append(
@@ -385,14 +446,17 @@ def scan_syntax_and_workflows(
                         line=(mark.line + 1) if mark is not None else None,
                     )
                 )
-        if is_workflow_path(path):
-            for line_number, line in enumerate(text.splitlines(), 1):
-                if change["kind"] not in {"A", "C"} and line_number not in scope["changed_lines"].get(path, set()):
+        if workflow_document is not None:
+            reported = set()
+            for reference, line_number, reference_lines in workflow_references(workflow_document, text):
+                if change["kind"] not in {"A", "C"}:
+                    changed = reference_lines & scope["changed_lines"].get(path, set())
+                    if not changed:
+                        continue
+                    line_number = min(changed)
+                if (reference, line_number) in reported:
                     continue
-                matched = USES_RE.match(line)
-                if not matched:
-                    continue
-                reference = matched.group(1)
+                reported.add((reference, line_number))
                 if reference.startswith("./"):
                     continue
                 if reference.startswith("docker://"):
@@ -572,14 +636,15 @@ def scan_compliance(
         if raw is None or compiled_format(raw) or b"\0" in raw[:8192]:
             continue
         text = raw.decode("utf-8", errors="replace")
-        current_header = comment_header(text, header_lines)
+        git_header_lines: List[int] = []
+        current_header = comment_header(text, header_lines, git_line_numbers=git_header_lines)
         license_matches = list(re.finditer(r'^SPDX-License-Identifier:\s*([^\n]+)', current_header, re.M | re.I))
         licenses = [match.group(1) for match in license_matches]
         traditional = traditional_notices(current_header)
         recognized_license = any(license_id in allowed for license_id, _ in traditional)
         for license_match in license_matches:
             expression = license_match.group(1).strip()
-            line_number = _line_for_index(current_header, license_match.start())
+            line_number = git_header_lines[_line_for_index(current_header, license_match.start()) - 1]
             if change["kind"] not in {"A", "C"} and line_number not in scope["changed_lines"].get(path, set()):
                 continue
             if expression not in allowed:

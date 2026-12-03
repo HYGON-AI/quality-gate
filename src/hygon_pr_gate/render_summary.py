@@ -21,8 +21,20 @@ SCANNER_DISPLAY_NAMES = {
 }
 
 
+def utf8_display_text(value: Any) -> str:
+    """Keep undecodable Git filename bytes visible in UTF-8 output."""
+    return str(value).encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
 def _escape(value: Any) -> str:
-    return str(value).replace('<', '&lt;').replace('>', '&gt;').replace("|", "\\|").replace("\n", " ")
+    return (
+        utf8_display_text(value)
+        .replace('<', '&lt;')
+        .replace('>', '&gt;')
+        .replace("|", "\\|")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
 
 
 def render_summary(data: Dict[str, Any], output: Path) -> None:

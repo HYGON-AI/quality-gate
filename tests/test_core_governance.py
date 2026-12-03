@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 
 from hygon_pr_gate.git_scope import collect_scope
-from hygon_pr_gate.native_checks import scan_identity, scan_compliance
+from hygon_pr_gate.native_checks import (
+    scan_compliance, scan_git_and_encoding, scan_identity, scan_syntax_and_workflows,
+)
 from hygon_pr_gate.policy import load_policy
 from hygon_pr_gate.render_summary import render_summary
 from hygon_pr_gate.sensitive_diff_check import scan_sensitive_diff
@@ -103,6 +105,14 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('bad.py', HEADER + '# SPDX-License-Identifier: GPL-3.0-only\nVALUE = 1\n')
         self.check(scan_compliance, [('LICENSE.UNSUPPORTED_PR_FILE', 'blocker')], path='bad.py', line=2)
 
+    def test_license_admission_uses_git_line_boundaries(self):
+        path = 'source.py'
+        prefix = '# Existing\u2028# inline note\n'
+        self.write(path, prefix + '# old metadata\nVALUE = 1\n')
+        self.base = self.commit()
+        self.write(path, prefix + '# SPDX-License-Identifier: GPL-3.0-only\nVALUE = 1\n')
+        self.check(scan_compliance, [('LICENSE.UNSUPPORTED_PR_FILE', 'blocker')], path=path, line=2)
+
     def test_header_preserved_with_addition(self):
         self.write('base.py', UPSTREAM + HEADER + SPDX + 'VALUE = 2\n')
         self.check(scan_compliance, [])
@@ -117,6 +127,14 @@ class CoreGovernanceTests(unittest.TestCase):
         findings, summary = self.check(scan_identity, [('IDENTITY.FORBIDDEN_COMMIT_SUBJECT', 'blocker')], head=head)
         self.assertEqual(findings[0]['commit'], bad)
         self.assertIn(bad[:12], summary)
+
+    def test_identity_preserves_commit_body_containing_control_separators(self):
+        head = self.commit(body='Context\x1e\x1f\n\nNode: runner_bw1101')
+        findings, _ = self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_COMMIT_BODY', 'blocker')],
+            head=head,
+        )
+        self.assertIn('bw1101', findings[0]['evidence'])
 
     def test_wording_amd_output_is_advisory(self):
         self.write('src/hcu/runtime.py', 'print("AMD GPU with XGMI")\n')
@@ -135,6 +153,173 @@ class CoreGovernanceTests(unittest.TestCase):
         self.base = self.commit()
         self.write('src/identity.py', 'VALUE = "' + FORBIDDEN + '"\nOTHER = 2\n')
         self.check(scan_identity, [])
+
+    def test_identity_diff_uses_literal_filenames(self):
+        bracketed = 'docs/model[1].txt'
+        neighbor = 'docs/model1.txt'
+        self.write(bracketed, 'historical bw1100\nshared second\noriginal third\n')
+        self.write(neighbor, 'original first\nshared second\n')
+        self.base = self.commit()
+        self.write(bracketed, 'historical bw1100\nshared second\nchanged third\n')
+        self.write(neighbor, 'new node nmz4\nshared second\n')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=neighbor, line=1,
+        )
+
+    def test_identity_diff_ignores_color_and_interhunk_context(self):
+        path = 'nodes.txt'
+        self.write(path, 'original first\nhistorical bw1100\noriginal third\n')
+        self.base = self.commit()
+        self.write(path, 'changed first\nhistorical bw1100\nnew node nmz4\n')
+        head = self.commit()
+        for color in ('never', 'always'):
+            with self.subTest(color=color):
+                self.git('config', 'color.diff', color)
+                self.git('config', 'diff.interHunkContext', '1')
+                self.check(
+                    scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+                    head=head, path=path, line=3,
+                )
+
+    def test_identity_diff_and_file_scan_share_git_line_boundaries(self):
+        path = 'docs/lines.txt'
+        self.write(path, 'unchanged\u2028inline text\noriginal second\n')
+        self.base = self.commit()
+        self.write(path, 'unchanged\u2028inline text\nnew node bw1000\n')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=path, line=2,
+        )
+
+    def test_replacement_character_scan_uses_git_line_boundaries(self):
+        path = 'new.txt'
+        historical = 'historical.txt'
+        self.write(path, 'Existing\u2028inline note\nOld status\n')
+        self.write(historical, 'Existing\u2028draft \ufffd\nOld status\n')
+        self.base = self.commit()
+        self.write(path, 'Existing\u2028inline note\nNew \ufffd\n')
+        self.write(historical, 'Existing\u2028draft \ufffd\nNew status\n')
+        self.check(scan_git_and_encoding, [('ENCODING.REPLACEMENT_CHARACTER', 'blocker')], path=path, line=2)
+
+    def test_workflow_uses_checks_real_fields_and_git_lines(self):
+        path = '.github/workflows/ci.yml'
+        baseline = (
+            '# Existing\u2028# inline note\n'
+            'name: Example\non: push\njobs:\n  test:\n'
+            '    runs-on: ubuntu-latest\n    steps:\n'
+            '      - &setup {uses: actions/setup-python@v5}\n'
+        )
+        self.write(path, baseline)
+        self.base = self.commit()
+        self.write(
+            path,
+            baseline + '      - run: |\n          cat <<EOF\n'
+            '          uses: actions/example@v1\n          EOF\n'
+            '      - {"uses": actions/checkout@v4}\n      - *setup\n',
+        )
+        findings, _ = self.check(
+            scan_syntax_and_workflows, [('WORKFLOW.MUTABLE_USES', 'advisory')] * 2, path=path,
+        )
+        self.assertEqual(
+            [(item['line'], item['evidence']) for item in findings],
+            [(13, 'actions/checkout@v4'), (14, 'actions/setup-python@v5')],
+        )
+
+    def test_identity_existing_and_deleted_paths_are_not_new_findings(self):
+        self.write('docs/archive-bw1100.txt', 'Original notes.\n')
+        self.write('docs/old-nmz4.txt', 'Retired notes.\n')
+        self.base = self.commit()
+        self.write('docs/archive-bw1100.txt', 'Updated notes.\n')
+        (self.repo / 'docs/old-nmz4.txt').unlink()
+        self.check(scan_identity, [])
+
+    def test_identity_exact_rename_checks_new_path_and_preserves_old_text(self):
+        self.write('legacy.txt', 'node=bw1100\n')
+        self.write('reference.txt', 'owner=shaobo\n')
+        self.base = self.commit()
+        self.git('mv', 'legacy.txt', 'archive.txt')
+        self.git('mv', 'reference.txt', 'runner_bw1100.txt')
+        self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_PATH', 'blocker')],
+            path='runner_bw1100.txt',
+        )
+
+    def test_identity_rename_out_of_workflow_checks_newly_applicable_rules(self):
+        workflow = '.github/workflows/ci.yml'
+        self.write(workflow, 'name: ' + FORBIDDEN + '\nruns-on: node_nmz4\n')
+        self.base = self.commit()
+        self.git('mv', workflow, 'former-workflow.txt')
+        findings, summary = self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path='former-workflow.txt', line=2,
+        )
+        self.assertIn('该行内容未修改', findings[0]['evidence'])
+        self.assertIn('文件移出工作流豁免目录', summary)
+
+    def test_identity_workflow_exemption_keeps_other_blockers(self):
+        workflow = '.github/workflows/bw1100-shaobo.yml'
+        self.write(
+            workflow,
+            'jobs:\n'
+            '  check:\n'
+            '    runs-on: hygon-bw1100-1card # owner=nmz4\n'
+            '    env: {OWNER: shaobo}\n'
+            '    steps:\n'
+            '      - run: echo hygon-bw1100-1card\n'
+            '      - run: echo ' + FORBIDDEN + '\n',
+        )
+        findings, _ = self.check(
+            scan_identity,
+            [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
+            path=workflow, line=7,
+        )
+        self.assertIn(FORBIDDEN, findings[0]['evidence'])
+
+    def test_identity_workflow_exemption_does_not_cover_other_paths(self):
+        yaml_job = 'jobs:\n  check:\n    runs-on: {}\n'
+        paths = (
+            '.github/workflows/ci.txt',
+            '.github/workflows/nested/ci.yml',
+            'examples/.github/workflows/ci.yml',
+        )
+        for path in paths:
+            self.write(path, yaml_job.format('hygon-bw1100-1card'))
+        findings, _ = self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * len(paths),
+        )
+        self.assertCountEqual(
+            [(item['path'], item['line']) for item in findings],
+            [(path, 3) for path in paths],
+        )
+
+    def test_identity_workflow_exemption_does_not_cover_commit_metadata(self):
+        self.write('.github/workflows/ci.yaml', 'jobs:\n  check:\n    runs-on: nmz4\n')
+        head = self.commit(subject='test: use nmz4 runner')
+        self.check(
+            scan_identity,
+            [('IDENTITY.FORBIDDEN_COMMIT_SUBJECT', 'blocker')],
+            head=head,
+        )
+
+    def test_identity_bandwidth_abbreviations_are_allowed(self):
+        self.write(
+            'bench/bw_measure.txt',
+            'webWorker busbw algBw nmz_adapter drawbw1100 teamNmz4 bw1100x\n'
+            'bw151 BW1301 bw11000 bw01100 1100 1101 1000\n',
+        )
+        self.write('bench/bw.txt', 'bw = total_bytes / elapsed\nmode = "bw"\n')
+        blocked = (
+            'NMZ', 'NMZ4', 'node_nmz4', 'runner_bw1101', '节点BW1100已下线',
+            'bw1000', 'bw1100', 'bw1101', 'BW1000', 'BW1100', 'BW1101',
+        )
+        self.write('docs/identifiers.txt', '\n'.join(blocked) + '\n')
+        head = self.commit(subject='perf: report average BW')
+        findings, _ = self.check(
+            scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')] * len(blocked),
+            head=head, path='docs/identifiers.txt',
+        )
+        self.assertEqual([item['line'] for item in findings], list(range(1, len(blocked) + 1)))
 
     def test_wording_identifiers_comments_allowed(self):
         self.write('src/compat.py', '# AMD XGMI compatibility\nAMDGPU_TARGETS = "gfx"\nCPU = "amd64"\n')
@@ -157,6 +342,42 @@ class CoreGovernanceTests(unittest.TestCase):
         self.base = self.commit()
         self.write('src/hcu/runtime.py', 'print("AMD GPU with XGMI")\nVALUE = 2\n')
         self.check(scan_sensitive_diff, [])
+
+    def test_wording_multiline_string_uses_source_lines(self):
+        path = 'src/hcu/runtime.py'
+        historical = 'src/hcu/historical.py'
+        message = 'print("""Ready\\nReady\n{} device\nComplete""")\n'
+        history = 'print("""Ready\\nAMD device\n{} status\nComplete""")\n'
+        self.write(path, message.format('old'))
+        self.write(historical, history.format('old'))
+        self.base = self.commit()
+        self.write(path, message.format('XGMI'))
+        self.write(historical, history.format('current'))
+        self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')],
+                   path=path, line=2)
+
+    def test_wording_cr_only_source_uses_git_line_numbers(self):
+        path = 'runtime.py'
+        (self.repo / path).write_bytes(b'print("ready")\rprint("old device")\r')
+        self.base = self.commit()
+        (self.repo / path).write_bytes(b'print("ready")\rprint("AMD device")\r')
+        self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')],
+                   path=path, line=1)
+
+    def test_sensitive_diff_uses_git_line_boundaries(self):
+        path = 'scripts/device.sh'
+        historical = 'docs/references.txt'
+        self.write(path, '# Existing\u2028inline note\necho "device ready"\n')
+        self.write(historical, 'Existing\u2028DCU reference\nOld status\n')
+        self.base = self.commit()
+        self.write(path, '# Existing\u2028inline note\necho "DCU AMD XGMI"\n')
+        self.write(historical, 'Existing\u2028DCU reference\nUpdated status\n')
+        self.check(
+            scan_sensitive_diff,
+            [('SENSITIVE_DIFF.LEGACY_DCU_CONTENT', 'advisory')]
+            + [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')] * 2,
+            path=path, line=2,
+        )
 
 
 def metadata_case(field, value, blocked, title):

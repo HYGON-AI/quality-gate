@@ -22,7 +22,7 @@ from .native_checks import (
     scan_syntax_and_workflows,
 )
 from .policy import load_policy
-from .render_summary import render_summary
+from .render_summary import render_summary, utf8_display_text
 
 
 NATIVE_CHECKS = {
@@ -64,7 +64,7 @@ CHECK_GROUP_DISPLAY_NAMES = {
 
 def _workflow_command_escape(value: Any, *, property_value: bool = False) -> str:
     escaped = (
-        str(value)
+        utf8_display_text(value)
         .replace("%", "%25")
         .replace("\r", "%0D")
         .replace("\n", "%0A")
@@ -78,7 +78,7 @@ def _github_annotation(item: Dict[str, Any]) -> str:
     command = "error" if item.get("level") == "blocker" else "warning"
     properties = []
     path = str(item.get("path") or "").strip()
-    if path and path != "Git history":
+    if path and path != "Git history" and utf8_display_text(path) == path:
         properties.append(
             "file={}".format(_workflow_command_escape(path, property_value=True))
         )
@@ -193,7 +193,18 @@ def run_gate(args: argparse.Namespace) -> Tuple[Path, int]:
         data["display_name_zh"] = display_name_zh
         policy = load_policy(policy_root, args.repository)
         print('[gate] collecting Git scope', flush=True)
-        scope = collect_scope(repo, args.base.lower(), args.head.lower())
+        selected_names = set(selected)
+        size_checked = {"identity", "sensitive-diff"}
+        # These checks read only within the size limit and report incomplete scans themselves.
+        skip_oversized_text_diffs = (
+            bool(size_checked & selected_names)
+            and selected_names <= (size_checked | {"compliance"})
+        )
+        scope = collect_scope(
+            repo, args.base.lower(), args.head.lower(),
+            max_text_scan_bytes=int(policy["git"]["max_text_scan_bytes"]),
+            skip_oversized_text_diffs=skip_oversized_text_diffs,
+        )
         data["scope"] = scope
         for name in selected:
             scanner = NATIVE_CHECKS.get(name)

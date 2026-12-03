@@ -118,6 +118,22 @@ definite syntax errors, legal-file or original-header damage, unsupported SPDX
 additions. Lexical DCU/AMD/XGMI matches are advisory;
 do not mechanically rename upstream copyrights, vendor backends or API/ABI contracts.
 
+`Code compliance` blocks case-insensitive matches from the
+[forbidden keyword list](policies/brand/forbidden-identities-v1.yaml) in paths
+added, copied, or renamed by the PR, added text lines, and commit metadata
+introduced by the PR. The report identifies the matching location.
+`nmz` matches a standalone word or a node name with a numeric suffix.
+`bw` blocks the exact node identifiers `bw1000`, `bw1100`, and `bw1101`,
+ignoring case.
+An underscore or surrounding non-ASCII text can delimit a node name. Adjacent
+ASCII letters and digits make it part of a longer identifier.
+Paths and contents of `.yml` and `.yaml` files directly under
+`.github/workflows/` are exempt from the policy's
+`workflow_exempt_blocking_patterns`. Commit author and committer names and
+emails, subjects, and bodies use the full blocking list, including for
+workflow-only PRs. Reports identify unchanged lines when a rename moves a
+file out of the workflow exemption.
+
 Whole-repository open-source compliance audit skills, quality and security
 audit skills, history-rewrite skills, remediation reports, target repository
 source, credentials, caches, and runner data are intentionally excluded.

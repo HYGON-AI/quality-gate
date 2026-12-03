@@ -4,18 +4,21 @@
 
 import ast
 import fnmatch
-import json
 import string
 import itertools
 import re
 import time
+import tokenize
+from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import read_blob, blob_size, read_blob_prefix, mode
-from .artifacts import compiled_format, review_artifact_format
+from .artifacts import (
+    ARTIFACT_HEADER_BYTES, compiled_format, mask_notebook_images, raster_image_format, review_artifact_format,
+)
 
 
 MAX_SNIPPET_LENGTH = 180
@@ -25,6 +28,7 @@ URL_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
 CAMEL_BOUNDARY_RE = re.compile(
     r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"
 )
+STRING_OPEN_RE = re.compile(r"""[rRuU]?(?P<quote>"{3}|'{3}|"|')""")
 CONDITION_LINE_RE = re.compile(
     r"^\s*(?:(?:if|elif|else\s+if|while)\b|#\s*(?:if|ifdef|ifndef|elif)\b)",
     re.IGNORECASE,
@@ -97,29 +101,15 @@ TEXT_SUFFIXES = {
 TEXT_NAMES = {"BUILD", "CMakeLists.txt", "Dockerfile", "Makefile", "WORKSPACE"}
 
 
-def _text(path: str, data: Optional[bytes]) -> Optional[str]:
-    if data is None:
-        raise ValueError("{}：文件无法读取或超过内容检查上限，敏感字段检查未完成".format(path))
-    if data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
-        return None
+def _text(path: str, data: bytes) -> str:
     if b"\0" in data:
         raise ValueError("{}：二进制内容无法完成敏感字段检查".format(path))
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ValueError("{}：内容不是有效 UTF-8，敏感字段检查未完成".format(path)) from error
-    if path.endswith(".ipynb"):
-        try:
-            json.loads(text)
-        except json.JSONDecodeError as error:
-            raise ValueError("{}：第 {} 行第 {} 列 Notebook JSON 解析失败：{}".format(path, error.lineno, error.colno, error.msg)) from error
-        # Mask image values only, preserving original line numbers.
-        spans = []
-        for match in re.finditer(r'"image/[^"\\]*"\s*:\s*', text):
-            _, length = json.JSONDecoder().raw_decode(text[match.end():])
-            spans.append((match.end(), match.end() + length))
-        for start, end in reversed(spans):
-            text = text[:start] + "".join("\n" if c == "\n" else " " for c in text[start:end]) + text[end:]
+    if PurePosixPath(path).suffix.lower() == ".ipynb":
+        return mask_notebook_images(text)
     return text
 
 
@@ -427,7 +417,7 @@ class _PythonRuntimeVisitor(ast.NodeVisitor):
     ) -> None:
         self.values = {}
         self.context = path_owned
-        self.source_text = source_text
+        self.source_lines = source_text.split("\n")
         self.added_lines = added_lines
         self.markers = markers
         self.non_hcu_markers = non_hcu_markers
@@ -604,6 +594,33 @@ class _PythonRuntimeVisitor(ast.NodeVisitor):
         # Arbitrary function calls are not their arguments' output values.
         return []
 
+    def _literal_source_lines(self, expression: ast.Constant, value: str) -> Optional[List[int]]:
+        """Map decoded characters to source lines in a direct multiline literal."""
+        lines = self.source_lines[expression.lineno - 1:expression.end_lineno]
+        lines[0] = lines[0].encode('utf-8')[expression.col_offset:].decode('utf-8')
+        lines[-1] = lines[-1].encode('utf-8')[:expression.end_col_offset].decode('utf-8')
+        source = StringIO('(' + '\n'.join(lines) + ')')
+        result: List[int] = []
+        try:
+            for token in tokenize.generate_tokens(source.readline):
+                if token.type != tokenize.STRING:
+                    continue
+                opening = STRING_OPEN_RE.match(token.string)
+                if not opening:
+                    return None
+                quote = opening.group('quote')
+                body = token.string[opening.end():-len(quote)]
+                first_line = expression.lineno + token.start[0] - 1
+                for offset, fragment in enumerate(re.finditer(r'[^\n]*\n|[^\n]+$', body)):
+                    self._budget()
+                    part = ast.literal_eval(opening.group() + fragment.group() + quote)
+                    if not value.startswith(part, len(result)):
+                        return None
+                    result.extend([first_line + offset] * len(part))
+        except (SyntaxError, ValueError, tokenize.TokenError):
+            return None
+        return result if len(result) == len(value) else None
+
     def _record_strings(self, node: ast.AST, sink: str, arguments: bool = False) -> None:
         expressions = list(node.args) if arguments and isinstance(node, ast.Call) else [node]
         if isinstance(node, ast.Call) and _call_name(node).lower() == 'print':
@@ -612,22 +629,28 @@ class _PythonRuntimeVisitor(ast.NodeVisitor):
             for value, origins in self._values(expression):
                 if not isinstance(value, str):
                     continue
-                # Direct multiline literals retain their per-line incremental scope.
-                for offset, part in enumerate(value.splitlines() or [value]):
-                    if isinstance(expression, ast.Constant):
-                        relevant = {min(expression.lineno + offset, getattr(expression, "end_lineno", expression.lineno))}
-                    else:
-                        relevant = set(origins) | set(range(expression.lineno, getattr(expression, 'end_lineno', expression.lineno) + 1))
-                    changed = relevant & self.added_lines
-                    if not changed:
-                        continue
-                    line = min(changed)
-                    for term, _, _ in _term_matches(part, self.runtime_terms,
+                changed = (set(origins) | set(_node_lines(expression))) & self.added_lines
+                if not changed:
+                    continue
+                source_lines = None
+                if isinstance(expression, ast.Constant) and expression.end_lineno > expression.lineno:
+                    source_lines = self._literal_source_lines(expression, value)
+                offset = 0
+                for chunk in value.splitlines(keepends=True):
+                    part = chunk.splitlines()[0]
+                    for term, start, end in _term_matches(part, self.runtime_terms,
                             allowed_patterns=self.allowed_patterns, substring=False):
+                        match_lines = changed
+                        if source_lines is not None:
+                            match_lines = changed.intersection(source_lines[offset + start:offset + end])
+                        if not match_lines:
+                            continue
+                        line = min(match_lines)
                         key = (line, term.lower(), part)
                         if key not in self.seen:
                             self.seen.add(key)
                             self.matches.append((line, sink, term, part))
+                    offset += len(chunk)
 
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
@@ -755,6 +778,17 @@ def _python_runtime_matches(
     runtime_terms: Sequence[str],
     allowed_patterns: Sequence[re.Pattern],
 ) -> List[Tuple[int, str, str, str]]:
+    text = text.replace('\r\n', '\n')
+    git_lines = None
+    if '\r' in text:
+        # Python treats bare CR as a newline, while Git counts only LF.
+        git_lines = [
+            number
+            for number, line in enumerate(text.split('\n'), 1)
+            for _ in range(line.count('\r') + 1)
+        ]
+        added_lines = {number for number, line in enumerate(git_lines, 1) if line in added_lines}
+        text = text.replace('\r', '\n')
     try:
         tree = ast.parse(text)
     except SyntaxError as error:
@@ -769,7 +803,9 @@ def _python_runtime_matches(
         allowed_patterns=allowed_patterns,
     )
     visitor.visit(tree)
-    return visitor.matches
+    if git_lines is None:
+        return visitor.matches
+    return [(git_lines[line - 1], sink, term, value) for line, sink, term, value in visitor.matches]
 
 
 def _text_hcu_branches(
@@ -1019,9 +1055,9 @@ def _text_runtime_matches(
     return result
 
 
-def _added_lines(change: Dict[str, Any], text: str, scope: Dict[str, Any]) -> Set[int]:
+def _added_lines(change: Dict[str, Any], line_count: int, scope: Dict[str, Any]) -> Set[int]:
     if change["kind"] in {"A", "C"}:
-        return set(range(1, len(text.splitlines()) + 1))
+        return set(range(1, line_count + 1))
     return set(scope["changed_lines"].get(change["path"], set()))
 
 
@@ -1165,20 +1201,20 @@ def scan_sensitive_diff(
                 skipped.append('{}：gitlink 子模块引用；仅检查路径，不读取为源码；.gitmodules 仍检查'.format(path))
                 continue
             data = read_blob(repo, scope["head"], path, maximum)
+            header = data
             if data is None:
                 size = blob_size(repo, scope["head"], path)
                 if size is None:
                     raise ValueError("{}：目标提交中的 Git 对象不存在或无法读取".format(path))
-                prefix = read_blob_prefix(repo, scope["head"], path, limit=512)
-                kind = compiled_format(prefix)
-                artifact = review_artifact_format(path, prefix)
-                if not kind and not artifact:
-                    if size > maximum:
-                        raise ValueError("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, maximum))
+                if size <= maximum:
                     raise ValueError("{}：Git 对象内容读取失败".format(path))
-            else:
-                kind = compiled_format(data)
-                artifact = review_artifact_format(path, data)
+                header = read_blob_prefix(repo, scope["head"], path, limit=ARTIFACT_HEADER_BYTES)
+            image = raster_image_format(header)
+            if image:
+                skipped.append("{}：识别为{}图片，跳过内容扫描；文件路径和大小仍检查".format(path, image))
+                continue
+            kind = compiled_format(header)
+            artifact = review_artifact_format(path, header)
             if artifact:
                 add_finding(
                     'SENSITIVE_DIFF.BINARY_ARTIFACT_REVIEW', path, 1,
@@ -1191,11 +1227,12 @@ def scan_sensitive_diff(
             if kind:
                 skipped.append("{}：识别为{}，跳过源码文本和敏感输出检查；文件路径、大小和链接仍检查".format(path, kind))
                 continue
+            if data is None:
+                raise ValueError("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, maximum))
             text = _text(path, data)
-            if text is None:
-                continue
-            added_lines = _added_lines(change, text, scope)
-            lines = text.splitlines()
+            # Git diff counts LF delimiters, including for text with Unicode separators.
+            lines = text.split("\n")
+            added_lines = _added_lines(change, len(lines), scope)
 
             if not legacy_path_excluded:
                 for number in sorted(added_lines):
