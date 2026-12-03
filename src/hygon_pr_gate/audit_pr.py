@@ -22,7 +22,7 @@ from .native_checks import (
     scan_syntax_and_workflows,
 )
 from .policy import load_policy
-from .render_summary import render_summary
+from .render_summary import render_summary, utf8_display_text
 
 
 NATIVE_CHECKS = {
@@ -64,7 +64,7 @@ CHECK_GROUP_DISPLAY_NAMES = {
 
 def _workflow_command_escape(value: Any, *, property_value: bool = False) -> str:
     escaped = (
-        str(value)
+        utf8_display_text(value)
         .replace("%", "%25")
         .replace("\r", "%0D")
         .replace("\n", "%0A")
@@ -78,7 +78,7 @@ def _github_annotation(item: Dict[str, Any]) -> str:
     command = "error" if item.get("level") == "blocker" else "warning"
     properties = []
     path = str(item.get("path") or "").strip()
-    if path and path != "Git history":
+    if path and path != "Git history" and utf8_display_text(path) == path:
         properties.append(
             "file={}".format(_workflow_command_escape(path, property_value=True))
         )

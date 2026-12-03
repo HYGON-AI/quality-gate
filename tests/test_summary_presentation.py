@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from hygon_pr_gate.audit_pr import _emit_github_annotations
 from hygon_pr_gate.render_summary import render_summary
 
 
@@ -39,6 +42,26 @@ class SummaryPresentationTests(unittest.TestCase):
     def test_failed_and_partial_are_not_success(self):
         self.assertNotIn('本检查通过', self.render(operational_error='scanner failed'))
         self.assertNotIn('本检查通过', self.render(partial=True))
+
+    def test_invalid_filename_bytes_do_not_lose_scan_report(self):
+        path = 'assets/sample\udcff.bin'
+        error = '{}: 无法按文本检查'.format(path)
+        findings = [dict(level='blocker', path=path, title='Forbidden path')]
+        report = self.render(
+            findings=findings,
+            statuses=[dict(scanner='identity', state='failed', detail=error)],
+            operational_error=error,
+        )
+        self.assertIn('## Invalid Scan', report)
+        self.assertIn(r'assets/sample\udcff.bin', report)
+        self.assertIn('Forbidden path', report)
+
+        output = StringIO()
+        with redirect_stdout(output):
+            _emit_github_annotations(dict(findings=findings, operational_error=error))
+        annotations = output.getvalue().encode('utf-8')
+        self.assertIn(rb'assets/sample\udcff.bin', annotations)
+        self.assertNotIn(b'file=', annotations)
 
     def test_same_location_groups_without_losing_evidence(self):
         text = self.render(findings=[
