@@ -101,3 +101,11 @@ class LargeTextScanTests(unittest.TestCase):
         head_tree = self.commit_blob(b'line ' + b'0123456789' * 3 + b'\n')
         lines = changed_lines(self.repo, base_tree, head_tree, [self.path], max_text_scan_bytes=32)
         self.assertEqual(lines, {self.path: {1}})
+
+        with patch('hygon_pr_gate.git_scope.git', wraps=git) as command:
+            lines = changed_lines(
+                self.repo, base_tree, head_tree, [self.path], max_text_scan_bytes=32,
+                skip_oversized_text_diffs=True,
+            )
+        self.assertEqual(lines, {self.path: set()})
+        self.assertFalse(any(call.args[1] == 'diff' for call in command.call_args_list))

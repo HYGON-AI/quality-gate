@@ -16,7 +16,9 @@ import yaml
 from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import blob_size, mode, read_blob, read_blob_prefix
-from .artifacts import ARTIFACT_HEADER_BYTES, compiled_format, raster_image_format, review_artifact_format
+from .artifacts import (
+    ARTIFACT_HEADER_BYTES, compiled_format, mask_notebook_images, raster_image_format, review_artifact_format,
+)
 from .yaml_checks import validate_yaml, is_template, is_workflow_path, comment_only_change, workflow_references
 from .header_notices import (comment_header, declarations, contains_declaration,
                              traditional_notices, preserves_traditional)
@@ -162,6 +164,12 @@ def scan_identity(
         except UnicodeDecodeError:
             unreadable.append("{}：内容不是有效 UTF-8".format(path))
             continue
+        if PurePosixPath(path).suffix.lower() == ".ipynb":
+            try:
+                text = mask_notebook_images(text)
+            except ValueError as error:
+                unreadable.append("{}：{}".format(path, error))
+                continue
         # Match the LF-based line numbering in Git's diff.
         for number, line in enumerate(text.split("\n"), 1):
             if kind not in {"A", "C", "R"} and number not in scope["changed_lines"].get(path, set()):

@@ -1,9 +1,20 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Recognize file formats from bounded headers without decoding payloads."""
+"""Recognize binary formats without parsing image or archive contents."""
+
+import base64
+import binascii
+import json
+import re
 
 
 ARTIFACT_HEADER_BYTES = 1024
+NOTEBOOK_RASTER_TYPES = {
+    'png': 'PNG', 'jpeg': 'JPEG', 'gif': 'GIF', 'webp': 'WebP',
+}
+NOTEBOOK_IMAGE_KEY = re.compile(
+    r'(?<!\\)"image(?:/|\\/|\\u002f)(png|jpeg|gif|webp)"\s*:\s*', re.IGNORECASE,
+)
 
 
 def raster_image_format(data):
@@ -24,6 +35,39 @@ def raster_image_format(data):
     ):
         return 'WebP'
     return None
+
+
+def mask_notebook_images(text: str) -> str:
+    """Mask recognized raster payloads in Notebook JSON while retaining Git lines."""
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            "第 {} 行第 {} 列 Notebook JSON 解析失败：{}".format(error.lineno, error.colno, error.msg)
+        ) from error
+    decoder = json.JSONDecoder()
+    pieces = []
+    offset = 0
+    for match in NOTEBOOK_IMAGE_KEY.finditer(text):
+        start = match.end()
+        value, end = decoder.raw_decode(text, start)
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            value = ''.join(value)
+        if not isinstance(value, str):
+            continue
+        try:
+            raw = base64.b64decode(''.join(value.split()), validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        if raster_image_format(raw[:ARTIFACT_HEADER_BYTES]) != NOTEBOOK_RASTER_TYPES[match[1].lower()]:
+            continue
+        pieces.append(text[offset:start])
+        pieces.append(re.sub(r'[^\n]+', lambda part: ' ' * len(part[0]), text[start:end]))
+        offset = end
+    if not pieces:
+        return text
+    pieces.append(text[offset:])
+    return ''.join(pieces)
 
 
 def review_artifact_format(path, data):

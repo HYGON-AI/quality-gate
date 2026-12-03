@@ -4,7 +4,6 @@
 
 import ast
 import fnmatch
-import json
 import string
 import itertools
 import re
@@ -17,7 +16,9 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import read_blob, blob_size, read_blob_prefix, mode
-from .artifacts import ARTIFACT_HEADER_BYTES, compiled_format, raster_image_format, review_artifact_format
+from .artifacts import (
+    ARTIFACT_HEADER_BYTES, compiled_format, mask_notebook_images, raster_image_format, review_artifact_format,
+)
 
 
 MAX_SNIPPET_LENGTH = 180
@@ -107,18 +108,8 @@ def _text(path: str, data: bytes) -> str:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ValueError("{}：内容不是有效 UTF-8，敏感字段检查未完成".format(path)) from error
-    if path.endswith(".ipynb"):
-        try:
-            json.loads(text)
-        except json.JSONDecodeError as error:
-            raise ValueError("{}：第 {} 行第 {} 列 Notebook JSON 解析失败：{}".format(path, error.lineno, error.colno, error.msg)) from error
-        # Mask image values only, preserving original line numbers.
-        spans = []
-        for match in re.finditer(r'"image/[^"\\]*"\s*:\s*', text):
-            _, length = json.JSONDecoder().raw_decode(text[match.end():])
-            spans.append((match.end(), match.end() + length))
-        for start, end in reversed(spans):
-            text = text[:start] + "".join("\n" if c == "\n" else " " for c in text[start:end]) + text[end:]
+    if PurePosixPath(path).suffix.lower() == ".ipynb":
+        return mask_notebook_images(text)
     return text
 
 

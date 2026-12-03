@@ -49,10 +49,15 @@ class UniversalScopeTests(unittest.TestCase):
                 self.assertIn('example', status['detail'])
 
     def test_notebook_image_payload_is_excluded_but_text_is_checked(self):
-        image = {'outputs': [{'data': {'image/png': 'randomDCUrandom dcu amd'}}]}
-        self.assertEqual(self.scan('demo.ipynb', json.dumps(image).encode())[0], [])
-        image['source'] = ['dcu']
-        self.assertTrue(self.scan('demo.ipynb', json.dumps(image).encode())[0])
+        bundle = {'image/gif': 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}
+        cell = {'source': [], 'outputs': [{'output_type': 'display_data', 'data': bundle}]}
+        notebook = {'nbformat': 4, 'cells': [cell]}
+        self.assertEqual(self.scan('demo.ipynb', json.dumps(notebook).encode())[0], [])
+        cell['source'] = ['dcu']
+        self.assertTrue(self.scan('demo.ipynb', json.dumps(notebook).encode())[0])
+        cell['source'] = []
+        bundle['image/gif'] = 'dcu in ordinary text'
+        self.assertTrue(self.scan('demo.ipynb', json.dumps(notebook).encode())[0])
 
     def test_semgrep_parse_failure_is_invalid(self):
         executor = LocalDockerExecutor(self.policy, ROOT / 'policies')

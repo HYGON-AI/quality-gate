@@ -105,6 +105,7 @@ def _tree_fields(repo: Path, commit: str, path: str, include_size: bool = False)
 def changed_lines(
     repo: Path, start: str, head: str, paths: Iterable[str],
     max_text_scan_bytes: Optional[int] = None,
+    *, skip_oversized_text_diffs: bool = False,
 ) -> Dict[str, Set[int]]:
     result: Dict[str, Set[int]] = {}
     for path in paths:
@@ -118,6 +119,8 @@ def changed_lines(
             and entry[3].isdigit()
             and int(entry[3]) > max_text_scan_bytes
         ):
+            if skip_oversized_text_diffs:
+                continue
             # Confirm the format before skipping a textual diff. Keep the path in scope.
             header = read_blob_prefix(repo, head, path, limit=ARTIFACT_HEADER_BYTES)
             if raster_image_format(header):
@@ -219,6 +222,7 @@ def read_blob_prefix(repo: Path, commit: str, path: str, limit: int = 64) -> byt
 
 def collect_scope(
     repo: Path, base: str, head: str, max_text_scan_bytes: Optional[int] = None,
+    *, skip_oversized_text_diffs: bool = False,
 ) -> Dict[str, Any]:
     if not (repo / ".git").exists():
         raise PRGitError("target path is not a non-bare Git working tree")
@@ -234,6 +238,9 @@ def collect_scope(
         "head": head_commit,
         "merge_base": merge_base,
         "changes": changes,
-        "changed_lines": changed_lines(repo, merge_base, head_commit, target_paths, max_text_scan_bytes),
+        "changed_lines": changed_lines(
+            repo, merge_base, head_commit, target_paths, max_text_scan_bytes,
+            skip_oversized_text_diffs=skip_oversized_text_diffs,
+        ),
         "commits": commit_metadata(repo, base_commit, head_commit),
     }

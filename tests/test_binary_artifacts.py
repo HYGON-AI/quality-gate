@@ -3,6 +3,7 @@
 import base64
 import gzip
 import io
+import json
 import subprocess
 import tarfile
 import tempfile
@@ -74,6 +75,26 @@ class BinaryArtifactTests(unittest.TestCase):
                 findings, status = self.scan('asset.png', b'owner=shaobo dcu\n', scanner)
                 self.assertEqual(status['state'], 'findings')
                 self.assertEqual([item['rule_id'] for item in findings], [content_rule])
+
+    def test_identity_skips_only_recognized_notebook_image_payloads(self):
+        self.policy['brand_identity']['forbidden_patterns'] = ['R0lGOD']
+        image = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+        bundle = {'image/gif': [image[:20], image[20:]]}
+        cell = {'source': [], 'outputs': [{'output_type': 'display_data', 'data': bundle}]}
+        notebook = {'nbformat': 4, 'nbformat_minor': 5, 'cells': [cell]}
+
+        def scan():
+            return self.scan('preview.ipynb', json.dumps(notebook, indent=2).encode(), scan_identity)
+
+        self.assertEqual(scan()[1]['state'], 'passed')
+        cell['source'] = ['R0lGOD is ordinary text']
+        findings, status = scan()
+        self.assertEqual(status['state'], 'findings')
+        self.assertEqual([item['rule_id'] for item in findings], ['IDENTITY.FORBIDDEN_CONTENT'])
+
+        cell['source'] = []
+        bundle['image/gif'] = 'R0lGOD is ordinary text'
+        self.assertEqual(scan()[1]['state'], 'findings')
 
     def test_identity_reports_unrecognized_binary_content(self):
         for data in (b'plain\x00content', b'\xfflegacy encoding'):

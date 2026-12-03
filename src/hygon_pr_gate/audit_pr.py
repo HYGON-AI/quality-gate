@@ -193,9 +193,17 @@ def run_gate(args: argparse.Namespace) -> Tuple[Path, int]:
         data["display_name_zh"] = display_name_zh
         policy = load_policy(policy_root, args.repository)
         print('[gate] collecting Git scope', flush=True)
+        selected_names = set(selected)
+        size_checked = {"identity", "sensitive-diff"}
+        # These checks read only within the size limit and report incomplete scans themselves.
+        skip_oversized_text_diffs = (
+            bool(size_checked & selected_names)
+            and selected_names <= (size_checked | {"compliance"})
+        )
         scope = collect_scope(
             repo, args.base.lower(), args.head.lower(),
             max_text_scan_bytes=int(policy["git"]["max_text_scan_bytes"]),
+            skip_oversized_text_diffs=skip_oversized_text_diffs,
         )
         data["scope"] = scope
         for name in selected:
