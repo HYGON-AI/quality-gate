@@ -16,7 +16,7 @@ import yaml
 from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import blob_size, mode, read_blob, read_blob_prefix
-from .artifacts import compiled_format, review_artifact_format
+from .artifacts import ARTIFACT_HEADER_BYTES, compiled_format, raster_image_format, review_artifact_format
 from .yaml_checks import validate_yaml, is_template, is_workflow_path, comment_only_change
 from .header_notices import (comment_header, declarations, contains_declaration,
                              traditional_notices, preserves_traditional)
@@ -107,6 +107,7 @@ def scan_identity(
     )
     findings: List[Dict[str, Any]] = []
     unreadable: List[str] = []
+    skipped_images: List[str] = []
     max_bytes = int(policy["git"]["max_text_scan_bytes"])
     head = scope["head"]
     for change in scope["changes"]:
@@ -136,21 +137,32 @@ def scan_identity(
                 continue
             file_expression = workflow_exempt_expression
         data = read_blob(repo, head, path, max_bytes)
+        header = data
         if data is None:
             if mode(repo, head, path) == "160000":
                 continue
             size = blob_size(repo, head, path)
-            if size is not None and size > max_bytes:
-                prefix = read_blob_prefix(repo, head, path, limit=512)
-                if compiled_format(prefix) or review_artifact_format(path, prefix):
-                    continue
-                unreadable.append("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, max_bytes))
-            else:
+            if size is None or size <= max_bytes:
                 unreadable.append("{}：无法读取目标提交中的文件内容".format(path))
+                continue
+            header = read_blob_prefix(repo, head, path, limit=ARTIFACT_HEADER_BYTES)
+        image = raster_image_format(header)
+        if image:
+            skipped_images.append("{}（{}）".format(path, image))
             continue
-        if compiled_format(data) or b"\0" in data[:8192]:
+        if compiled_format(header) or review_artifact_format(path, header):
             continue
-        text = data.decode("utf-8", errors="replace")
+        if data is None:
+            unreadable.append("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, max_bytes))
+            continue
+        if b"\0" in data:
+            unreadable.append("{}：无法按文本检查的二进制内容".format(path))
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            unreadable.append("{}：内容不是有效 UTF-8".format(path))
+            continue
         # Match the LF-based line numbering in Git's diff.
         for number, line in enumerate(text.split("\n"), 1):
             if kind not in {"A", "C", "R"} and number not in scope["changed_lines"].get(path, set()):
@@ -200,13 +212,13 @@ def scan_identity(
                     commit=commit["commit"],
                 )
             )
+    detail = "变更路径、文件内容和 PR 引入的全部 Commit 元数据"
+    if skipped_images:
+        detail += "\n已跳过图片内容扫描：\n" + "\n".join(skipped_images)
     if unreadable:
-        return findings, scanner_status(
-            "identity", "failed",
-            detail="品牌字段检查未完成：\n" + "\n".join(unreadable),
-            finding_count=len(findings),
-        )
-    return findings, _status("identity", "变更路径、文件内容和 PR 引入的全部 Commit 元数据", findings)
+        detail += "\n品牌字段检查未完成：\n" + "\n".join(unreadable)
+        return findings, scanner_status("identity", "failed", detail=detail, finding_count=len(findings))
+    return findings, _status("identity", detail, findings)
 
 
 def scan_git_and_encoding(

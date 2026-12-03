@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+import base64
 import gzip
 import io
 import subprocess
@@ -10,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 from hygon_pr_gate.artifacts import review_artifact_format
+from hygon_pr_gate.native_checks import scan_identity
 from hygon_pr_gate.policy import load_policy
 from hygon_pr_gate.sensitive_diff_check import scan_sensitive_diff
 
@@ -37,11 +39,49 @@ class BinaryArtifactTests(unittest.TestCase):
     def git(self, *args, data=None):
         return subprocess.check_output(['git', '-C', str(self.repo), *args], input=data).strip()
 
-    def scan(self, path, data):
+    def scan(self, path, data, scanner=scan_sensitive_diff):
         blob = self.git('hash-object', '-w', '--stdin', data=data)
         tree = self.git('mktree', data=b'100644 blob ' + blob + b'\t' + path.encode() + b'\n').decode()
-        scope = {'head': tree, 'changes': [{'kind': 'A', 'path': path}], 'changed_lines': {}}
-        return scan_sensitive_diff(self.repo, scope, self.policy)
+        scope = {'head': tree, 'changes': [{'kind': 'A', 'path': path}], 'changed_lines': {}, 'commits': []}
+        return scanner(self.repo, scope, self.policy)
+
+    def test_image_payload_is_skipped_on_both_sides_of_text_limit(self):
+        gif = base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+        comment = b'NMZ4 BW1100 shaobo DCU'
+        gif = gif[:-1] + b'\x21\xfe' + bytes([len(comment)]) + comment + b'\x00;'
+        webp = base64.b64decode('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v02aAA=')
+        path = 'dcu-nmz4.dat'
+        for scanner, path_rule in (
+            (scan_identity, 'IDENTITY.FORBIDDEN_PATH'),
+            (scan_sensitive_diff, 'SENSITIVE_DIFF.LEGACY_DCU_PATH'),
+        ):
+            for format_name, data in [('GIF', gif), ('WebP', webp)]:
+                for maximum in (len(data) - 1, len(data)):
+                    with self.subTest(scanner=scanner.__name__, format=format_name, limit=maximum):
+                        self.policy['git']['max_text_scan_bytes'] = maximum
+                        findings, status = self.scan(path, data, scanner)
+                        self.assertEqual(status['state'], 'findings')
+                        self.assertEqual([item['rule_id'] for item in findings], [path_rule])
+                        self.assertIn(path, status['detail'])
+                        self.assertIn(format_name, status['detail'])
+
+    def test_image_extension_does_not_exempt_text(self):
+        for scanner, content_rule in (
+            (scan_identity, 'IDENTITY.FORBIDDEN_CONTENT'),
+            (scan_sensitive_diff, 'SENSITIVE_DIFF.LEGACY_DCU_CONTENT'),
+        ):
+            with self.subTest(scanner=scanner.__name__):
+                findings, status = self.scan('asset.png', b'owner=shaobo dcu\n', scanner)
+                self.assertEqual(status['state'], 'findings')
+                self.assertEqual([item['rule_id'] for item in findings], [content_rule])
+
+    def test_identity_reports_unrecognized_binary_content(self):
+        for data in (b'plain\x00content', b'\xfflegacy encoding'):
+            with self.subTest(data=data):
+                findings, status = self.scan('asset.dat', data, scan_identity)
+                self.assertEqual(findings, [])
+                self.assertEqual(status['state'], 'failed')
+                self.assertIn('asset.dat', status['detail'])
 
     def test_real_formats_require_manual_review(self):
         for path, data in self.samples.items():

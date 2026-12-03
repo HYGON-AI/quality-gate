@@ -15,7 +15,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import read_blob, blob_size, read_blob_prefix, mode
-from .artifacts import compiled_format, review_artifact_format
+from .artifacts import ARTIFACT_HEADER_BYTES, compiled_format, raster_image_format, review_artifact_format
 
 
 MAX_SNIPPET_LENGTH = 180
@@ -97,11 +97,7 @@ TEXT_SUFFIXES = {
 TEXT_NAMES = {"BUILD", "CMakeLists.txt", "Dockerfile", "Makefile", "WORKSPACE"}
 
 
-def _text(path: str, data: Optional[bytes]) -> Optional[str]:
-    if data is None:
-        raise ValueError("{}：文件无法读取或超过内容检查上限，敏感字段检查未完成".format(path))
-    if data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
-        return None
+def _text(path: str, data: bytes) -> str:
     if b"\0" in data:
         raise ValueError("{}：二进制内容无法完成敏感字段检查".format(path))
     try:
@@ -1165,20 +1161,20 @@ def scan_sensitive_diff(
                 skipped.append('{}：gitlink 子模块引用；仅检查路径，不读取为源码；.gitmodules 仍检查'.format(path))
                 continue
             data = read_blob(repo, scope["head"], path, maximum)
+            header = data
             if data is None:
                 size = blob_size(repo, scope["head"], path)
                 if size is None:
                     raise ValueError("{}：目标提交中的 Git 对象不存在或无法读取".format(path))
-                prefix = read_blob_prefix(repo, scope["head"], path, limit=512)
-                kind = compiled_format(prefix)
-                artifact = review_artifact_format(path, prefix)
-                if not kind and not artifact:
-                    if size > maximum:
-                        raise ValueError("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, maximum))
+                if size <= maximum:
                     raise ValueError("{}：Git 对象内容读取失败".format(path))
-            else:
-                kind = compiled_format(data)
-                artifact = review_artifact_format(path, data)
+                header = read_blob_prefix(repo, scope["head"], path, limit=ARTIFACT_HEADER_BYTES)
+            image = raster_image_format(header)
+            if image:
+                skipped.append("{}：识别为{}图片，跳过内容扫描；文件路径和大小仍检查".format(path, image))
+                continue
+            kind = compiled_format(header)
+            artifact = review_artifact_format(path, header)
             if artifact:
                 add_finding(
                     'SENSITIVE_DIFF.BINARY_ARTIFACT_REVIEW', path, 1,
@@ -1191,9 +1187,9 @@ def scan_sensitive_diff(
             if kind:
                 skipped.append("{}：识别为{}，跳过源码文本和敏感输出检查；文件路径、大小和链接仍检查".format(path, kind))
                 continue
+            if data is None:
+                raise ValueError("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, maximum))
             text = _text(path, data)
-            if text is None:
-                continue
             # Git diff counts LF delimiters, including for text with Unicode separators.
             lines = text.split("\n")
             added_lines = _added_lines(change, len(lines), scope)

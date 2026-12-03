@@ -1,6 +1,29 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Recognize compiled formats by content, not a caller-controlled suffix."""
+"""Recognize file formats from bounded headers without decoding payloads."""
+
+
+ARTIFACT_HEADER_BYTES = 1024
+
+
+def raster_image_format(data):
+    """Recognize supported raster image headers without relying on extensions."""
+    if not data:
+        return None
+    if len(data) >= 33 and data.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR'):
+        return 'PNG'
+    if len(data) >= 6 and data.startswith(b'\xff\xd8\xff') and data[3] >= 0xc0:
+        return 'JPEG'
+    if len(data) >= 13 and data.startswith((b'GIF87a', b'GIF89a')):
+        color_table_bytes = 3 << ((data[10] & 7) + 1) if data[10] & 0x80 else 0
+        first_block = 13 + color_table_bytes
+        if data[first_block:first_block + 1] in (b'!', b',', b';'):
+            return 'GIF'
+    if len(data) >= 20 and data.startswith(b'RIFF') and data[8:16] in (
+        b'WEBPVP8 ', b'WEBPVP8L', b'WEBPVP8X',
+    ):
+        return 'WebP'
+    return None
 
 
 def review_artifact_format(path, data):
