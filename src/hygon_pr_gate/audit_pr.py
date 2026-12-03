@@ -193,7 +193,10 @@ def run_gate(args: argparse.Namespace) -> Tuple[Path, int]:
         data["display_name_zh"] = display_name_zh
         policy = load_policy(policy_root, args.repository)
         print('[gate] collecting Git scope', flush=True)
-        scope = collect_scope(repo, args.base.lower(), args.head.lower())
+        scope = collect_scope(
+            repo, args.base.lower(), args.head.lower(),
+            max_text_scan_bytes=int(policy["git"]["max_text_scan_bytes"]),
+        )
         data["scope"] = scope
         for name in selected:
             scanner = NATIVE_CHECKS.get(name)
