@@ -299,6 +299,27 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('src/hcu/runtime.py', 'print("AMD GPU with XGMI")\nVALUE = 2\n')
         self.check(scan_sensitive_diff, [])
 
+    def test_wording_multiline_string_uses_source_lines(self):
+        path = 'src/hcu/runtime.py'
+        historical = 'src/hcu/historical.py'
+        message = 'print("""Ready\\nReady\n{} device\nComplete""")\n'
+        history = 'print("""Ready\\nAMD device\n{} status\nComplete""")\n'
+        self.write(path, message.format('old'))
+        self.write(historical, history.format('old'))
+        self.base = self.commit()
+        self.write(path, message.format('XGMI'))
+        self.write(historical, history.format('current'))
+        self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')],
+                   path=path, line=2)
+
+    def test_wording_cr_only_source_uses_git_line_numbers(self):
+        path = 'runtime.py'
+        (self.repo / path).write_bytes(b'print("ready")\rprint("old device")\r')
+        self.base = self.commit()
+        (self.repo / path).write_bytes(b'print("ready")\rprint("AMD device")\r')
+        self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')],
+                   path=path, line=1)
+
     def test_sensitive_diff_uses_git_line_boundaries(self):
         path = 'scripts/device.sh'
         historical = 'docs/references.txt'

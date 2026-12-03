@@ -9,6 +9,8 @@ import string
 import itertools
 import re
 import time
+import tokenize
+from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -25,6 +27,7 @@ URL_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
 CAMEL_BOUNDARY_RE = re.compile(
     r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"
 )
+STRING_OPEN_RE = re.compile(r"""[rRuU]?(?P<quote>"{3}|'{3}|"|')""")
 CONDITION_LINE_RE = re.compile(
     r"^\s*(?:(?:if|elif|else\s+if|while)\b|#\s*(?:if|ifdef|ifndef|elif)\b)",
     re.IGNORECASE,
@@ -423,7 +426,7 @@ class _PythonRuntimeVisitor(ast.NodeVisitor):
     ) -> None:
         self.values = {}
         self.context = path_owned
-        self.source_text = source_text
+        self.source_lines = source_text.split("\n")
         self.added_lines = added_lines
         self.markers = markers
         self.non_hcu_markers = non_hcu_markers
@@ -600,6 +603,33 @@ class _PythonRuntimeVisitor(ast.NodeVisitor):
         # Arbitrary function calls are not their arguments' output values.
         return []
 
+    def _literal_source_lines(self, expression: ast.Constant, value: str) -> Optional[List[int]]:
+        """Map decoded characters to source lines in a direct multiline literal."""
+        lines = self.source_lines[expression.lineno - 1:expression.end_lineno]
+        lines[0] = lines[0].encode('utf-8')[expression.col_offset:].decode('utf-8')
+        lines[-1] = lines[-1].encode('utf-8')[:expression.end_col_offset].decode('utf-8')
+        source = StringIO('(' + '\n'.join(lines) + ')')
+        result: List[int] = []
+        try:
+            for token in tokenize.generate_tokens(source.readline):
+                if token.type != tokenize.STRING:
+                    continue
+                opening = STRING_OPEN_RE.match(token.string)
+                if not opening:
+                    return None
+                quote = opening.group('quote')
+                body = token.string[opening.end():-len(quote)]
+                first_line = expression.lineno + token.start[0] - 1
+                for offset, fragment in enumerate(re.finditer(r'[^\n]*\n|[^\n]+$', body)):
+                    self._budget()
+                    part = ast.literal_eval(opening.group() + fragment.group() + quote)
+                    if not value.startswith(part, len(result)):
+                        return None
+                    result.extend([first_line + offset] * len(part))
+        except (SyntaxError, ValueError, tokenize.TokenError):
+            return None
+        return result if len(result) == len(value) else None
+
     def _record_strings(self, node: ast.AST, sink: str, arguments: bool = False) -> None:
         expressions = list(node.args) if arguments and isinstance(node, ast.Call) else [node]
         if isinstance(node, ast.Call) and _call_name(node).lower() == 'print':
@@ -608,22 +638,28 @@ class _PythonRuntimeVisitor(ast.NodeVisitor):
             for value, origins in self._values(expression):
                 if not isinstance(value, str):
                     continue
-                # Direct multiline literals retain their per-line incremental scope.
-                for offset, part in enumerate(value.splitlines() or [value]):
-                    if isinstance(expression, ast.Constant):
-                        relevant = {min(expression.lineno + offset, getattr(expression, "end_lineno", expression.lineno))}
-                    else:
-                        relevant = set(origins) | set(range(expression.lineno, getattr(expression, 'end_lineno', expression.lineno) + 1))
-                    changed = relevant & self.added_lines
-                    if not changed:
-                        continue
-                    line = min(changed)
-                    for term, _, _ in _term_matches(part, self.runtime_terms,
+                changed = (set(origins) | set(_node_lines(expression))) & self.added_lines
+                if not changed:
+                    continue
+                source_lines = None
+                if isinstance(expression, ast.Constant) and expression.end_lineno > expression.lineno:
+                    source_lines = self._literal_source_lines(expression, value)
+                offset = 0
+                for chunk in value.splitlines(keepends=True):
+                    part = chunk.splitlines()[0]
+                    for term, start, end in _term_matches(part, self.runtime_terms,
                             allowed_patterns=self.allowed_patterns, substring=False):
+                        match_lines = changed
+                        if source_lines is not None:
+                            match_lines = changed.intersection(source_lines[offset + start:offset + end])
+                        if not match_lines:
+                            continue
+                        line = min(match_lines)
                         key = (line, term.lower(), part)
                         if key not in self.seen:
                             self.seen.add(key)
                             self.matches.append((line, sink, term, part))
+                    offset += len(chunk)
 
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
@@ -751,6 +787,17 @@ def _python_runtime_matches(
     runtime_terms: Sequence[str],
     allowed_patterns: Sequence[re.Pattern],
 ) -> List[Tuple[int, str, str, str]]:
+    text = text.replace('\r\n', '\n')
+    git_lines = None
+    if '\r' in text:
+        # Python treats bare CR as a newline, while Git counts only LF.
+        git_lines = [
+            number
+            for number, line in enumerate(text.split('\n'), 1)
+            for _ in range(line.count('\r') + 1)
+        ]
+        added_lines = {number for number, line in enumerate(git_lines, 1) if line in added_lines}
+        text = text.replace('\r', '\n')
     try:
         tree = ast.parse(text)
     except SyntaxError as error:
@@ -765,7 +812,9 @@ def _python_runtime_matches(
         allowed_patterns=allowed_patterns,
     )
     visitor.visit(tree)
-    return visitor.matches
+    if git_lines is None:
+        return visitor.matches
+    return [(git_lines[line - 1], sink, term, value) for line, sink, term, value in visitor.matches]
 
 
 def _text_hcu_branches(
