@@ -2,9 +2,22 @@
 # SPDX-License-Identifier: Apache-2.0
 """Syntax-only YAML stream validation; never construct application objects."""
 import re
+from bisect import bisect_left
+from copy import copy
 from pathlib import PurePosixPath
 
 import yaml
+
+
+class _WorkflowLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        alias = self.peek_event() if self.check_event(yaml.AliasEvent) else None
+        node = super().compose_node(parent, index)
+        if alias is not None:
+            # Keep both the declaration and the occurrence of the reference.
+            node = copy(node)
+            node.alias_mark = alias.start_mark
+        return node
 
 
 def is_workflow_path(path):
@@ -22,7 +35,8 @@ def is_template(path, text):
 
 
 def validate_yaml(text, workflow=False):
-    documents = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
+    loader = _WorkflowLoader if workflow else yaml.SafeLoader
+    documents = list(yaml.compose_all(text, Loader=loader))
     if workflow and (len(documents) != 1 or not isinstance(documents[0], yaml.MappingNode)):
         raise yaml.YAMLError('GitHub Actions Workflow must contain one mapping document')
     seen_nodes = set()
@@ -51,6 +65,47 @@ def validate_yaml(text, workflow=False):
 
     for document in documents:
         visit(document)
+    return documents
+
+
+def _mapping_field(mapping, name):
+    if isinstance(mapping, yaml.MappingNode):
+        for key, value in mapping.value:
+            if isinstance(key, yaml.ScalarNode) and key.value == name:
+                return key, value
+    return None, None
+
+
+def workflow_references(document, text):
+    """Yield actual job and step references with their Git source lines."""
+    _, jobs = _mapping_field(document, 'jobs')
+    if not isinstance(jobs, yaml.MappingNode):
+        return
+    newlines = [match.start() for match in re.finditer('\n', text)]
+
+    def git_line(index):
+        return bisect_left(newlines, index) + 1
+
+    def reference(mapping, parents):
+        key, value = _mapping_field(mapping, 'uses')
+        if not isinstance(value, yaml.ScalarNode) or value.tag != 'tag:yaml.org,2002:str':
+            return
+        key_line = git_line(key.start_mark.index)
+        first = git_line(value.start_mark.index)
+        last = git_line(max(value.start_mark.index, value.end_mark.index - 1))
+        lines = {key_line, *range(first, last + 1)}
+        for node in (*parents, mapping, key, value):
+            mark = getattr(node, 'alias_mark', None)
+            if mark:
+                lines.add(git_line(mark.index))
+        yield value.value.strip(), key_line, lines
+
+    for _, job in jobs.value:
+        yield from reference(job, (jobs,))
+        _, steps = _mapping_field(job, 'steps')
+        if isinstance(steps, yaml.SequenceNode):
+            for step in steps.value:
+                yield from reference(step, (jobs, job, steps))
 
 
 def comment_only_change(before, after):

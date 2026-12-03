@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 
 from hygon_pr_gate.git_scope import collect_scope
-from hygon_pr_gate.native_checks import scan_identity, scan_compliance
+from hygon_pr_gate.native_checks import (
+    scan_compliance, scan_git_and_encoding, scan_identity, scan_syntax_and_workflows,
+)
 from hygon_pr_gate.policy import load_policy
 from hygon_pr_gate.render_summary import render_summary
 from hygon_pr_gate.sensitive_diff_check import scan_sensitive_diff
@@ -103,6 +105,14 @@ class CoreGovernanceTests(unittest.TestCase):
         self.write('bad.py', HEADER + '# SPDX-License-Identifier: GPL-3.0-only\nVALUE = 1\n')
         self.check(scan_compliance, [('LICENSE.UNSUPPORTED_PR_FILE', 'blocker')], path='bad.py', line=2)
 
+    def test_license_admission_uses_git_line_boundaries(self):
+        path = 'source.py'
+        prefix = '# Existing\u2028# inline note\n'
+        self.write(path, prefix + '# old metadata\nVALUE = 1\n')
+        self.base = self.commit()
+        self.write(path, prefix + '# SPDX-License-Identifier: GPL-3.0-only\nVALUE = 1\n')
+        self.check(scan_compliance, [('LICENSE.UNSUPPORTED_PR_FILE', 'blocker')], path=path, line=2)
+
     def test_header_preserved_with_addition(self):
         self.write('base.py', UPSTREAM + HEADER + SPDX + 'VALUE = 2\n')
         self.check(scan_compliance, [])
@@ -180,6 +190,40 @@ class CoreGovernanceTests(unittest.TestCase):
         self.check(
             scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')],
             path=path, line=2,
+        )
+
+    def test_replacement_character_scan_uses_git_line_boundaries(self):
+        path = 'new.txt'
+        historical = 'historical.txt'
+        self.write(path, 'Existing\u2028inline note\nOld status\n')
+        self.write(historical, 'Existing\u2028draft \ufffd\nOld status\n')
+        self.base = self.commit()
+        self.write(path, 'Existing\u2028inline note\nNew \ufffd\n')
+        self.write(historical, 'Existing\u2028draft \ufffd\nNew status\n')
+        self.check(scan_git_and_encoding, [('ENCODING.REPLACEMENT_CHARACTER', 'blocker')], path=path, line=2)
+
+    def test_workflow_uses_checks_real_fields_and_git_lines(self):
+        path = '.github/workflows/ci.yml'
+        baseline = (
+            '# Existing\u2028# inline note\n'
+            'name: Example\non: push\njobs:\n  test:\n'
+            '    runs-on: ubuntu-latest\n    steps:\n'
+            '      - &setup {uses: actions/setup-python@v5}\n'
+        )
+        self.write(path, baseline)
+        self.base = self.commit()
+        self.write(
+            path,
+            baseline + '      - run: |\n          cat <<EOF\n'
+            '          uses: actions/example@v1\n          EOF\n'
+            '      - {"uses": actions/checkout@v4}\n      - *setup\n',
+        )
+        findings, _ = self.check(
+            scan_syntax_and_workflows, [('WORKFLOW.MUTABLE_USES', 'advisory')] * 2, path=path,
+        )
+        self.assertEqual(
+            [(item['line'], item['evidence']) for item in findings],
+            [(13, 'actions/checkout@v4'), (14, 'actions/setup-python@v5')],
         )
 
     def test_identity_existing_and_deleted_paths_are_not_new_findings(self):

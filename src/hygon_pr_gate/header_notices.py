@@ -7,7 +7,7 @@ Apache-2.0 appendix (also included in this repository's LICENSE).
 Unknown/partial variants are deliberately not inferred from a license name.
 """
 import re
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 
 MIT_NOTICE = '''Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -79,7 +79,7 @@ def normalize(text: str) -> str:
     return ' '.join(text.split())
 
 
-def comment_header(text: str, limit: int) -> str:
+def comment_header(text: str, limit: int, *, git_line_numbers: Optional[List[int]] = None) -> str:
     """Extract comment text with original line positions; ignore code literals.
 
     Supports line comments, C blocks and standalone triple-quoted headers.
@@ -88,7 +88,8 @@ def comment_header(text: str, limit: int) -> str:
     """
     result: List[str] = []
     closing = None
-    for raw in text.splitlines()[:limit]:
+    git_line = 1
+    for raw in text.splitlines(keepends=True)[:limit]:
         line = raw.strip().lstrip('\ufeff')
         if closing:
             content, sep, _ = line.partition(closing)
@@ -109,6 +110,9 @@ def comment_header(text: str, limit: int) -> str:
                 break
             content = match.group(1) if match else ''
         result.append(content.strip())
+        if git_line_numbers is not None:
+            git_line_numbers.append(git_line)
+            git_line += raw.count('\n')
     return '\n'.join(result)
 
 
