@@ -14,7 +14,9 @@ The gate never loads models, deserializes or extracts/executes these artifacts.
 Path, size and other checks remain unchanged. Renamed plain text is still
 scanned; unknown binaries and legacy pickle `.pt` remain Invalid Scan.
 
-This document describes `v2.0.15`. Release tags remain fixed; `stable` is the rolling upgrade entry point.
+This document describes `v2.0.16`. Release tags remain fixed; `stable` is the rolling upgrade entry point.
+
+v2.0.16 blocks mining indicators, sensitive credential access or disclosure, dedicated credential formats and private keys. See [scope and limitations](docs/releases/v2.0.16.md).
 
 v2.0.15 restores blocking of new DCU tokens. See [policy and exceptions](docs/releases/v2.0.15.md).
 
@@ -25,7 +27,7 @@ v2.0.13 raises the active PR policy's per-file text scan limit from 4 MiB to
 still invalidates the scan; no files are exempted. Legacy v1.1 policy and
 large-file review/block thresholds are unchanged. See [release notes](docs/releases/v2.0.13.md).
 
-v2.0.12 removes Semgrep from PR checks. Code security now runs Gitleaks only;
+v2.0.12 removed Semgrep from PR checks. That version used only Gitleaks for Code security;
 Python/JS/TS static security analysis is no longer provided. Other checks and
 scanner-failure blocking remain unchanged. See [release notes](docs/releases/v2.0.12.md).
 
@@ -88,13 +90,15 @@ Checks / All required checks
 
 ## Checks
 
-Gitleaks findings are advisory and redacted; they do not block merging.
+Code security does not run PR code or validate credentials online. A merge check alone
+does not protect independent CI jobs: require trusted results for the exact PR head
+before dispatching untrusted work to isolated runners.
 
 | Job | Checks |
 | --- | --- |
 | Code compliance | <ol><li>Commit author, committer, email, and message fields</li><li>LICENSE/NOTICE/COPYING files, original copyright notices, and SPDX identifiers</li><li><code>THIRD_PARTY_NOTICES.md</code> changes</li><li>Organization and platform wording in newly added content</li></ol> |
 | Code quality | <ol><li>Unsafe symbolic links, abnormal paths, Git blobs, and large files</li><li>UTF-8 and abnormal characters</li><li>Python/YAML syntax and Workflow references</li><li>Ruff high-confidence rules</li><li>ShellCheck non-style diagnostics</li><li>actionlint Workflow validity</li><li>yamllint syntax and duplicate keys</li></ol> |
-| Code security | Gitleaks secret detection, redacted and advisory only; no Semgrep static security scan |
+| Code security | Block high-risk PR behavior, dedicated credentials and private keys. Generic secret findings remain redacted advisories. |
 | All required checks | <ol><li>Aggregation of the preceding results</li><li>A single branch-protection check and Job Summary</li></ol> |
 
 Action and reusable workflow references in the target repository that are not

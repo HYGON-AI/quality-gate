@@ -11,6 +11,63 @@ from .models import finding
 from .secret_placeholders import deterministic_placeholder_reason
 
 
+# Explicit credential rules from the centrally pinned scanner. Not all rules
+# identify secret material: public IDs, generic JWTs, filenames, curl flags,
+# generic-api-key and unknown/new rules are advisory until reviewed.
+PROVIDER_SECRET_RULES = frozenset("""
+private-key private-key-pem age-secret-key model-service-key github-installation-stateless
+github-pat github-fine-grained-pat github-oauth github-app-token github-refresh-token
+1password-secret-key 1password-service-account-token adafruit-api-key adobe-client-secret
+airtable-api-key airtable-personnal-access-token airtable-personal-access-token algolia-api-key
+alibaba-secret-key anthropic-admin-api-key anthropic-api-key artifactory-api-key
+artifactory-reference-token asana-client-secret atlassian-api-token authress-service-client-access-key
+aws-amazon-bedrock-api-key-long-lived aws-amazon-bedrock-api-key-short-lived aws-secret-access-key
+azure-ad-client-secret beamer-api-token bitbucket-client-secret bittrex-secret-key
+cisco-meraki-api-key clickhouse-cloud-api-secret-key clojars-api-token cloudflare-api-key
+cloudflare-global-api-key cloudflare-origin-ca-key codecov-access-token cohere-api-token
+coinbase-access-token confluent-access-token confluent-secret-key contentful-delivery-api-token
+databricks-api-token datadog-access-token deepseek-api-key defined-networking-api-token
+digitalocean-access-token digitalocean-pat digitalocean-refresh-token discord-api-token
+discord-client-secret doppler-api-token droneci-access-token dropbox-api-token
+dropbox-long-lived-api-token dropbox-short-lived-api-token duffel-api-token dynatrace-api-token
+easypost-api-token easypost-test-api-token etsy-access-token facebook-access-token
+facebook-page-access-token facebook-secret fastly-api-token finicity-api-token
+finicity-client-secret finnhub-access-token flickr-access-token flutterwave-encryption-key
+flutterwave-secret-key flyio-access-token frameio-api-token freemius-secret-key
+freshbooks-access-token gcp-api-key gitlab-cicd-job-token gitlab-deploy-token
+gitlab-feature-flag-client-token gitlab-feed-token gitlab-incoming-mail-token
+gitlab-kubernetes-agent-token gitlab-oauth-app-secret gitlab-pat gitlab-pat-routable
+gitlab-ptt gitlab-rrt gitlab-runner-authentication-token gitlab-runner-authentication-token-routable
+gitlab-scim-token gitlab-session-cookie gitter-access-token gocardless-api-token
+grafana-api-key grafana-cloud-api-token grafana-service-account-token harness-api-key
+hashicorp-tf-api-token hashicorp-tf-password heroku-api-key heroku-api-key-v2 hubspot-api-key
+huggingface-access-token huggingface-organization-api-token infracost-api-token intercom-api-key
+intra42-client-secret jfrog-api-key jfrog-identity-token kraken-access-token
+kucoin-access-token kucoin-secret-key launchdarkly-access-token linear-api-key
+linear-client-secret linkedin-client-secret lob-api-key looker-client-secret
+mailchimp-api-key mailgun-private-api-token mailgun-signing-key mapbox-api-token
+mattermost-access-token maxmind-license-key messagebird-api-token microsoft-teams-webhook
+netlify-access-token new-relic-browser-api-token new-relic-insert-key new-relic-user-api-key
+notion-api-token npm-access-token nuget-config-password nytimes-access-token
+octopus-deploy-api-key okta-access-token openai-api-key openshift-user-token
+perplexity-api-key plaid-api-token plaid-secret-key planetscale-api-token
+planetscale-oauth-token planetscale-password postman-api-token prefect-api-token
+privateai-api-token pulumi-api-token pypi-upload-token rapidapi-access-token readme-api-token
+rubygems-api-token scalingo-api-token sendbird-access-token sendgrid-api-token
+sendinblue-api-token sentry-access-token sentry-org-token sentry-user-token
+settlemint-application-access-token settlemint-personal-access-token settlemint-service-access-token
+shippo-api-token shopify-access-token shopify-custom-access-token shopify-private-app-access-token
+shopify-shared-secret sidekiq-secret sidekiq-sensitive-url slack-app-token slack-bot-token
+slack-config-access-token slack-config-refresh-token slack-legacy-bot-token slack-legacy-token
+slack-legacy-workspace-token slack-user-token slack-webhook-url snyk-api-token sonar-api-token
+sourcegraph-access-token square-access-token squarespace-access-token stripe-access-token
+sumologic-access-token telegram-bot-api-token travisci-access-token twilio-api-key
+twitch-api-token twitter-access-secret twitter-access-token twitter-api-key twitter-api-secret
+twitter-bearer-token typeform-api-token vault-batch-token vault-service-token yandex-access-token
+yandex-api-key yandex-aws-access-token zendesk-secret-key
+""".split())
+
+
 def _load_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -49,7 +106,10 @@ def parse_gitleaks(
         if not isinstance(item, dict):
             continue
         summary["raw_findings"] += 1
-        if source_repo is not None:
+        # A template elsewhere on the same line must not suppress a provider
+        # token. Generic patterns are not evidence of a specific provider.
+        dedicated = item.get("RuleID") in PROVIDER_SECRET_RULES
+        if source_repo is not None and not dedicated:
             ignored_reason = deterministic_placeholder_reason(
                 item,
                 source_repo=source_repo,
@@ -75,14 +135,14 @@ def parse_gitleaks(
                 "SECRET.GITLEAKS.{}".format(rule.upper().replace("_", "-")),
                 "gitleaks",
                 file_path,
-                "Git 当前树或历史中疑似包含密钥",
+                "检测到服务商专用凭证或私钥" if dedicated else "Git 当前树或历史中疑似包含密钥",
                 evidence,
                 "立即吊销并轮换凭据，清理待发布 Git 历史；不得只删除当前文件。",
-                level="advisory",
+                level="blocker" if dedicated else "advisory",
                 line=int(line) if isinstance(line, int) else None,
                 commit=commit,
                 fingerprint=fingerprint,
-                confidence="high",
+                confidence="high" if dedicated else "medium",
                 reachability="not-applicable",
             )
         )

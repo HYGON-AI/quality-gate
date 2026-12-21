@@ -5,9 +5,12 @@
 from pathlib import Path
 from typing import Any, Dict, List
 
+from hygon_quality_security.credential_formats import redact_credentials
+
 
 SCANNER_DISPLAY_NAMES = {
-    'gitleaks': 'Gitleaks (advisory)',
+    'gitleaks': 'Gitleaks',
+    'pr-security': 'PR Security / 高危行为与专用凭证',
     "sensitive-diff": "Sensitive Diff Text",
     "identity": "身份检查",
     "native-git": "文件完整性",
@@ -131,4 +134,4 @@ def render_summary(data: Dict[str, Any], output: Path) -> None:
             ]
         )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("\n".join(lines), encoding="utf-8")
+    output.write_text(redact_credentials("\n".join(lines)), encoding="utf-8")

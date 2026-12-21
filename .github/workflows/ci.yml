@@ -57,7 +57,7 @@ jobs:
           image=$(python3 -c 'import yaml; print(yaml.safe_load(open("policies/quality-security/hygon-quality-security-v1.1.yaml"))["images"]["gitleaks"])')
           docker pull "$image"
 
-      - name: Real advisory secret scanner regression
+      - name: Real secret scanner blocker and advisory regressions
         env:
           PYTHONPATH: src
         run: python3 tests/gitleaks_integration.py

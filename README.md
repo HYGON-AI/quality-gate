@@ -11,7 +11,9 @@ HYGON Quality Gate 是面向 Pull Request（PR）的增量质量、安全与开�
 反序列化或解压执行。路径、大小及其他检查不变；改后缀的纯文本仍扫描，未知二进制及旧式
 pickle `.pt` 仍返回 Invalid Scan。此规则不是压缩包内部源码的免检或安全认证。
 
-本文描述 `v2.0.15`。固定版本标签保持不变，`stable` 是集中升级的滚动入口。
+本文描述 `v2.0.16`。固定版本标签保持不变，`stable` 是集中升级的滚动入口。
+
+v2.0.16 将挖矿、敏感凭证读取或输出、专用密钥和私钥纳入阻断，见[规则、范围与限制](docs/releases/v2.0.16.md)。
 
 v2.0.15 恢复新增 DCU 字段阻断，见[判定规则及上游例外](docs/releases/v2.0.15.md)。
 
@@ -22,7 +24,7 @@ v2.0.13 将当前 PR 策略的单文件文本扫描上限从 4 MiB 提升为 16 
 16 MiB 以上文本仍按扫描无效处理。历史 v1.1 策略和大文件提示/阻断阈值不变。
 见 [发布说明](docs/releases/v2.0.13.md)。
 
-v2.0.12 从 PR 门禁移除 Semgrep；Code security 仅保留 Gitleaks 密钥检查。
+v2.0.12 从 PR 门禁移除 Semgrep；该版本的 Code security 仅保留 Gitleaks 密钥检查。
 不再提供 Python/JS/TS 静态安全风险检查，不将未扫描解释为安全通过。
 其他质量、合规及扫描执行失败的阻断策略不变。见 [发布说明](docs/releases/v2.0.12.md)。
 
@@ -82,7 +84,7 @@ Checks / All required checks
 | --- | --- |
 | Code compliance | <ol><li>Commit 作者、提交者、邮箱及提交信息</li><li>LICENSE/NOTICE/COPYING、原版权声明和 SPDX 标识</li><li><code>THIRD_PARTY_NOTICES.md</code> 变更</li><li>新增内容中的组织与平台表述</li></ol> |
 | Code quality | <ol><li>危险符号链接、异常路径、Git Blob 和大文件</li><li>UTF-8 编码及异常字符</li><li>Python/YAML 语法及 Workflow 引用</li><li>Ruff 高置信度规则</li><li>ShellCheck 非 style 诊断</li><li>actionlint Workflow 有效性</li><li>yamllint 语法与重复键</li></ol> |
-| Code security | Gitleaks 密钥泄露检测，仅提示且脱敏，不因命中阻断；不包含 Semgrep 静态安全扫描 |
+| Code security | PR 高危行为检测 + Gitleaks。挖矿、敏感凭证读取或泄露、专用密钥及私钥阻断；通用疑似密钥脱敏提示 |
 | All required checks | <ol><li>汇总前述检查结果</li><li>生成统一的分支保护检查项和 Job Summary</li></ol> |
 
 目标仓库中未固定到完整 Commit SHA 的 Action 和 reusable workflow 引用会被报告为
@@ -106,7 +108,10 @@ Checks / All required checks
 原版权声明破坏、不受支持的 SPDX 新增。新增或改名的目标路径、新增行中的 DCU
 词元默认阻断，包括文档、注释、标识符和日志。未改动的历史行不追溯。
 上游契约和文件基线需在门禁仓集中核准；不要直接改名外部 API 或环境变量。
-密钥及 AMD/XGMI 提示规则不变。
+AMD/XGMI 提示规则不变。
+
+安全检查不执行待测代码，不联网验证凭证。合入检查不自动约束其他 Workflow；
+自托管 CI 执行前应核对同一个 PR head SHA 的可信检查结果，未通过不得派单。
 
 普通 YAML 支持多文档和自定义标签的语法检查，不执行对象构造；明确语法错误、
 重复键仍阻断，Actions Workflow 必须为单文档映射。已识别的 Helm 模板提示需渲染
