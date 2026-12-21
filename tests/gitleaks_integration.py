@@ -89,11 +89,26 @@ def main():
         assert code == 0 and '疑似包含密钥' in text and marker not in text
         print('Removed synthetic credential in PR history: advisory retained, redacted, exit 0')
 
+        public_base = git('rev-parse', 'HEAD')
+        (repo / 'fixture.pub').write_text('ssh-ed25519 ' + marker + ' fixture\n')
+        git('add', '.')
+        git('commit', '-qm', 'synthetic public fixture')
+        summary, code = run_gate(argparse.Namespace(
+            repo=repo, repository='test/fixture', base=public_base, head=git('rev-parse', 'HEAD'),
+            policy_root=policy_root, summary=Path(temporary) / 'public.md',
+            checks='pr-security,gitleaks', native_only=False))
+        assert code == 0, 'An SSH public key alone must not fail the gate'
+        print('SSH public fixture: exit 0')
+
         # Only inert, synthesized values. A PR cannot reconfigure the scanner
         # or suppress provider findings with an inline allow comment.
         dedicated_base = git('rev-parse', 'HEAD')
         model = 'sk-' + marker[:32].lower()
         personal = 'gh' + 'p_' + marker[:36]
+        armor = 'OPENSSH ' + 'PRIVATE KEY'
+        payload = marker * 3
+        (repo / 'fixture.pem').write_text(
+            '-----BEGIN ' + armor + '-----\n' + payload + '\n-----END ' + armor + '-----\n')
         (repo / '.gitleaks.toml').write_text('invalid PR config\n')
         (repo / 'fixture.md').write_text(
             'model = "' + model + '" # gitleaks:allow\n'
@@ -103,6 +118,7 @@ def main():
         for removed in (False, True):
             if removed:
                 (repo / 'fixture.md').write_text('cleared\n')
+                (repo / 'fixture.pem').write_text('cleared\n')
                 git('add', '.')
                 git('commit', '-qm', 'clear synthetic fixture')
             summary, code = run_gate(argparse.Namespace(
@@ -111,9 +127,10 @@ def main():
                 summary=Path(temporary) / 'dedicated.md',
                 checks='pr-security,gitleaks', native_only=False))
             text = summary.read_text(encoding='utf-8')
-            assert model not in text and personal not in text
+            assert model not in text and personal not in text and marker not in text
             assert code == 2, 'Expected blocking Code security verdict'
             assert 'model-service-key' in text and 'github-pat' in text, 'Missing history coverage'
+            assert 'private-key' in text, 'Missing OpenSSH private key history coverage'
             print('Dedicated fixtures: redacted, exit 2; removed={}'.format(removed))
 
 
