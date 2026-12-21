@@ -14,7 +14,9 @@ The gate never loads models, deserializes or extracts/executes these artifacts.
 Path, size and other checks remain unchanged. Renamed plain text is still
 scanned; unknown binaries and legacy pickle `.pt` remain Invalid Scan.
 
-This document describes `v2.0.14`. Release tags remain fixed; `stable` is the rolling upgrade entry point.
+This document describes `v2.0.15`. Release tags remain fixed; `stable` is the rolling upgrade entry point.
+
+v2.0.15 restores blocking of new DCU tokens. See [policy and exceptions](docs/releases/v2.0.15.md).
 
 v2.0.14 fixes binary-artifact text-scan handling and the Python 3.9 CI environment; see [release notes](docs/releases/v2.0.14.md).
 
@@ -115,8 +117,11 @@ Any public or private repository can call the same reviewed version without a
 repository-specific profile. The PR gate blocks only high-confidence
 incremental problems, including forbidden identity fields,
 definite syntax errors, legal-file or original-header damage, unsupported SPDX
-additions. Lexical DCU/AMD/XGMI matches are advisory;
-do not mechanically rename upstream copyrights, vendor backends or API/ABI contracts.
+additions. DCU tokens in new destination paths or added lines block by default,
+including documentation, comments, identifiers and logs. Unchanged historical lines
+are not rescanned. Request centrally reviewed exceptions for required external
+contracts or exact upstream files rather than renaming external APIs.
+AMD/XGMI wording remains advisory.
 
 Whole-repository open-source compliance audit skills, quality and security
 audit skills, history-rewrite skills, remediation reports, target repository

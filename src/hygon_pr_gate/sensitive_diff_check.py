@@ -1,9 +1,9 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Advise on legacy DCU tokens and visible AMD/XGMI wording added by a PR."""
+"""Block new DCU tokens; advise on visible AMD/XGMI wording."""
 
 import ast
-import fnmatch
+import hashlib
 import json
 import string
 import itertools
@@ -21,7 +21,6 @@ from .artifacts import compiled_format, review_artifact_format
 MAX_SNIPPET_LENGTH = 180
 WORD_RE = re.compile(r"[A-Za-z0-9]+")
 IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-URL_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
 CAMEL_BOUNDARY_RE = re.compile(
     r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"
 )
@@ -130,16 +129,6 @@ def _snippet(value: str) -> str:
     return result
 
 
-def _matches_path(path: str, patterns: Sequence[str]) -> bool:
-    for raw in patterns:
-        pattern = str(raw)
-        if fnmatch.fnmatch(path, pattern):
-            return True
-        if pattern.startswith("**/") and fnmatch.fnmatch(path, pattern[3:]):
-            return True
-    return False
-
-
 def _as_strings(value: Any, label: str) -> List[str]:
     if value is None:
         return []
@@ -177,6 +166,12 @@ def _candidate_token_spans(
         if raw.upper() in uppercase_terms and span not in seen:
             seen.add(span)
             yield raw, word.start(), word.end()
+        # Numbered device labels (dcu0, Dcu12) are also legacy device tokens.
+        if "DCU" in uppercase_terms and raw[:3].upper() == "DCU" and raw[3:4].isdigit():
+            numbered = (word.start(), word.start() + 3)
+            if numbered not in seen:
+                seen.add(numbered)
+                yield raw[:3], *numbered
         for term in uppercase_terms:
             cursor = 0
             while True:
@@ -209,24 +204,17 @@ def _term_matches(
     value: str,
     terms: Sequence[str],
     *,
-    allowed_url_patterns: Sequence[re.Pattern] = (),
     allowed_identifiers: Sequence[str] = (),
-    allowed_identifier_patterns: Sequence[re.Pattern] = (),
     allowed_patterns: Sequence[re.Pattern] = (),
     substring: bool = False,
 ) -> List[Tuple[str, int, int]]:
     expected = {term.lower() for term in terms}
-    allowed_url_spans = [
-        (match.start(), match.end())
-        for match in URL_RE.finditer(value)
-        if any(pattern.fullmatch(match.group(0)) for pattern in allowed_url_patterns)
-    ]
     allowed_spans: List[Tuple[int, int]] = []
     for pattern in allowed_patterns:
         allowed_spans.extend(
             (match.start(), match.end()) for match in pattern.finditer(value)
         )
-    allowed_names = {name.lower() for name in allowed_identifiers}
+    allowed_names = set(allowed_identifiers)
     result = []
     candidates = (
         ((m.group(), m.start(), m.end()) for m in re.finditer("|".join(re.escape(t) for t in terms), value, re.IGNORECASE))
@@ -235,16 +223,9 @@ def _term_matches(
     for token, start, end in candidates:
         if token.lower() not in expected:
             continue
-        if _covered(start, end, allowed_url_spans):
-            continue
         if _covered(start, end, allowed_spans):
             continue
-        identifier = _containing_identifier(value, start, end)
-        if identifier and identifier.lower() in allowed_names:
-            continue
-        if identifier and any(
-            pattern.fullmatch(identifier) for pattern in allowed_identifier_patterns
-        ):
+        if allowed_names and _containing_identifier(value, start, end) in allowed_names:
             continue
         result.append((token, start, end))
     return result
@@ -1021,7 +1002,8 @@ def _text_runtime_matches(
 
 def _added_lines(change: Dict[str, Any], text: str, scope: Dict[str, Any]) -> Set[int]:
     if change["kind"] in {"A", "C"}:
-        return set(range(1, len(text.splitlines()) + 1))
+        count = text.count("\n") + int(bool(text) and not text.endswith("\n"))
+        return set(range(1, count + 1))
     return set(scope["changed_lines"].get(change["path"], set()))
 
 
@@ -1041,39 +1023,14 @@ def scan_sensitive_diff(
     if not legacy_terms or not runtime_terms:
         raise ValueError("sensitive_diff legacy and runtime terms must be configured")
 
-    legacy_excluded = _as_strings(
-        legacy.get("excluded_paths"),
-        "legacy_dcu.excluded_paths",
-    )
-    legacy_advisory = _as_strings(
-        legacy.get("advisory_paths"),
-        "legacy_dcu.advisory_paths",
-    )
-    allowed_identifiers = _as_strings(
-        legacy.get("allowed_identifiers"),
-        "legacy_dcu.allowed_identifiers",
-    )
-    allowed_identifier_patterns = _compile_patterns(
-        _as_strings(
-            legacy.get("allowed_identifier_patterns"),
-            "legacy_dcu.allowed_identifier_patterns",
-        ),
-        "legacy_dcu.allowed_identifier_patterns",
-        flags=0,
-    )
-    allowed_url_patterns = _compile_patterns(
-        _as_strings(
-            legacy.get("allowed_url_patterns"),
-            "legacy_dcu.allowed_url_patterns",
-        ),
-        "legacy_dcu.allowed_url_patterns",
-    )
+    exceptions = policy.get("dcu_exceptions", {})
     allowed_content_patterns = _compile_patterns(
         _as_strings(
             legacy.get("allowed_content_patterns"),
             "legacy_dcu.allowed_content_patterns",
         ),
         "legacy_dcu.allowed_content_patterns",
+        flags=0,
     )
 
     hcu_owned_paths = _as_strings(
@@ -1137,17 +1094,8 @@ def scan_sensitive_diff(
         if change["kind"] == "D":
             continue
         path = change["path"]
-        legacy_path_excluded = _matches_path(path, legacy_excluded)
-        # Lexical matches cannot establish HYGON ownership or distinguish an
-        # external API/ABI from an obsolete product name. Keep manual review.
-        legacy_level = "advisory"
-        if change["kind"] in {"A", "C", "R"} and not legacy_path_excluded:
-            for term, _, _ in _term_matches(
-                path,
-                legacy_terms,
-                allowed_identifiers=allowed_identifiers,
-                allowed_identifier_patterns=allowed_identifier_patterns,
-            ):
+        if change["kind"] in {"A", "C", "R"}:
+            for term, _, _ in _term_matches(path, legacy_terms):
                 add_finding(
                     "SENSITIVE_DIFF.LEGACY_DCU_PATH",
                     path,
@@ -1155,9 +1103,8 @@ def scan_sensitive_diff(
                     "Changed destination path contains a legacy DCU token",
                     term,
                     "Destination path contains token {!r}: {!r}.".format(term, path),
-                    "Rename repository-owned HCU paths; allowlist only "
-                    "verified external contracts.",
-                    level=legacy_level,
+                    "Use HCU instead of DCU in the new destination path.",
+                    level="blocker",
                 )
 
         try:
@@ -1195,9 +1142,16 @@ def scan_sensitive_diff(
             if text is None:
                 continue
             added_lines = _added_lines(change, text, scope)
-            lines = text.splitlines()
-
-            if not legacy_path_excluded:
+            # Git hunk numbers count LF, not Unicode line/paragraph separators.
+            lines = text.split("\n")
+            exception = exceptions.get(path, {})
+            unchanged_upstream = ("sha256" in exception and
+                                  hashlib.sha256(data).hexdigest() == exception["sha256"])
+            # Git may report every line as added for a path-limited R100 diff.
+            if unchanged_upstream:
+                skipped.append("{}：与已审核上游 {}@{} 内容一致，仅豁免 DCU 内容检查".format(
+                    path, exception["upstream"], exception["commit"]))
+            elif change.get("status") != "R100":
                 for number in sorted(added_lines):
                     if number < 1 or number > len(lines):
                         continue
@@ -1205,10 +1159,8 @@ def scan_sensitive_diff(
                     for term, _, _ in _term_matches(
                         line,
                         legacy_terms,
-                        allowed_url_patterns=allowed_url_patterns,
                         allowed_patterns=allowed_content_patterns,
-                        allowed_identifiers=allowed_identifiers,
-                        allowed_identifier_patterns=allowed_identifier_patterns,
+                        allowed_identifiers=exception.get("identifiers", ()),
                     ):
                         add_finding(
                             "SENSITIVE_DIFF.LEGACY_DCU_CONTENT",
@@ -1219,9 +1171,9 @@ def scan_sensitive_diff(
                             "Line {} contains token {!r}: {}.".format(
                                 number, term, _snippet(line)
                             ),
-                            "Rename repository-owned HCU identifiers and visible wording; "
-                            "allowlist only verified dependency, API, ABI, or macro contracts.",
-                            level=legacy_level,
+                            "Use HCU for project wording and identifiers. For required upstream "
+                            "interfaces, request a reviewed exact exception instead of renaming the API.",
+                            level="blocker",
                         )
 
             path_owned = True
@@ -1268,7 +1220,7 @@ def scan_sensitive_diff(
         "sensitive-diff",
         "failed" if errors else "findings" if findings else "passed",
         detail=(
-            "检查新增内容；敏感词命中仅提示，需核实归属和语义，不要求替换合法上游接口、版权或真实后端名称。"
+            "新增路径和新增内容中的 DCU 默认阻断；AMD/XGMI 可见输出仅提示。"
             + ("\n检查未完成：\n" + "\n".join(errors) if errors else "")
             + ("\n已跳过：\n" + "\n".join(skipped) if skipped else "")
         ),

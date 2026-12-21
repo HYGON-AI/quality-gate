@@ -509,7 +509,7 @@ def assert_sensitive_diff_scope(root: Path) -> None:
         "\"\"\")\n",
     )
     historical_path = "docs/internal/dcu-main-conflict-ledger.md"
-    write(repo / historical_path, "Historical migration ledger.\n")
+    write(repo / historical_path, "Historical migration ledger.\nRuntime audit found no is_dcu predicate.\n")
     run(
         [
             "git",
@@ -533,14 +533,6 @@ def assert_sensitive_diff_scope(root: Path) -> None:
     )
     write(
         repo / "src" / "qwamdd" / "uidcui.py",
-        "DCUTLASS_ENABLE_TENSOR_CORE_MMA = True\n"
-        "DCUTLASS_DEBUG_TRACE_LEVEL = 0\n"
-        "DCUTLASS_ENABLE_GDC_FOR_SM100 = True\n"
-        "DCUTLASS_ENABLE_GDC_FOR_SM90 = True\n"
-        "DCUTLASS_TEST_ENABLE_CACHED_RESULTS = True\n"
-        "DCUTLASS_TEST_LEVEL = 0\n"
-        "DCUTLASS_VERSIONS_GENERATED = True\n"
-        "DCUDA_ENABLED = True\n"
         "class EAGLEDraftExtendCudaGraphRunner:\n"
         "    pass\n"
         "EXTERNAL = 'https://harbor.sourcefind.cn:5443/dcu/approved/image'\n"
@@ -566,7 +558,8 @@ def assert_sensitive_diff_scope(root: Path) -> None:
     write(
         repo / historical_path,
         "Historical migration ledger.\n"
-        "Runtime audit found no is_dcu predicate.\n",
+        "Runtime audit found no is_dcu predicate.\n"
+        "Additional HCU migration note.\n",
     )
     run(
         [
@@ -588,7 +581,7 @@ def assert_sensitive_diff_scope(root: Path) -> None:
     summary, code = run_gate(clean_args)
     assert code == 0, summary.read_text(encoding="utf-8")
     clean_content = summary.read_text(encoding="utf-8")
-    assert "Added content contains a legacy DCU token" in clean_content
+    assert "Added content contains a legacy DCU token" not in clean_content
     assert (
         "Changed destination path contains a legacy DCU token" not in clean_content
     )
@@ -603,6 +596,8 @@ def assert_sensitive_diff_scope(root: Path) -> None:
         + "register_{}_ci=1\n".format(SENSITIVE_DEVICE)
         + "registerDcuCi=1\n"
         + "DCUMLABackend = object()\n"
+        + "DCUTLASS_ENABLE_TENSOR_CORE_MMA=1\n"
+        + "DCUDA_ENABLED=1\n"
         + "BACKEND='HWBackend.{}'\n".format(SENSITIVE_DEVICE.upper())
         + "SGLANG_{}_ENABLE=1\n".format(SENSITIVE_DEVICE.upper())
         + "IMAGE='{}_CI_IMAGE'\n".format(SENSITIVE_DEVICE.upper())
@@ -614,18 +609,20 @@ def assert_sensitive_diff_scope(root: Path) -> None:
     run(["git", "commit", "-q", "-m", "test(gate): add legacy device tokens"], repo)
     dcu_head = run(["git", "rev-parse", "HEAD"], repo)
     blocked_args = arguments(repo, clean_head, dcu_head, root / "dcu-blocked.md")
-    blocked_args.checks = "sensitive-diff"
-    blocked_args.display_name = "Sensitive Diff Text"
+    blocked_args.checks = "identity,compliance,sensitive-diff"
+    blocked_args.display_name = "Code compliance"
     summary, code = run_gate(blocked_args)
-    assert code == 0, summary.read_text(encoding="utf-8")
+    assert code == 2, summary.read_text(encoding="utf-8")
     content = summary.read_text(encoding="utf-8")
+    assert "Blocked / 本检查阻断" in content
+    assert "Blockers / 阻断问题：13" in content, content
     assert "Changed destination path contains a legacy DCU token" in content
     assert "Added content contains a legacy DCU token" in content
     assert "DCUMLABackend" in content
     assert "example.invalid/dcu/dev" in content
     assert "SENSITIVE_DIFF.LEGACY_DCU_PATH" not in content
 
-    # AMD/XGMI are blocked only in an HCU-owned user-visible output sink.
+    # AMD/XGMI output findings remain advisory.
     hcu_path = "python/sglang/srt/hcu/runtime.py"
     write(
         repo / hcu_path,

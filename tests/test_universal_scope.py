@@ -1,10 +1,14 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+import hashlib
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 from hygon_pr_gate.policy import load_policy
 from hygon_pr_gate.sensitive_diff_check import scan_sensitive_diff
@@ -39,7 +43,80 @@ class UniversalScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 findings, _ = self.scan(path, b'label=dcu\n')
                 self.assertTrue(findings)
-                self.assertTrue(all(f['level'] == 'advisory' for f in findings))
+                self.assertTrue(all(f['level'] == 'blocker' for f in findings))
+
+    def test_legacy_device_tokens_block_in_all_text_contexts(self):
+        for path, line in (
+            ('README.md', '开启DCU负载均衡'),
+            ('docs/deploy.md', 'export USE_DCU_CUSTOM_ALLREDUCE=0'),
+            ('src/a.cc', '// Dcu usage'),
+            ('src/a.py', 'registerDcuBackend = 1'),
+            ('src/a.py', 'class DCUMLABackend: pass'),
+            ('src/a.py', 'print("dCu")'),
+            ('config.yaml', 'device: dcu0'),
+            ('run.sh', 'echo DCU'),
+        ):
+            with self.subTest(path=path, line=line):
+                findings, status = self.scan(path, line.encode())
+                self.assertEqual(status['state'], 'findings')
+                self.assertEqual([(f['rule_id'], f['level']) for f in findings],
+                                 [('SENSITIVE_DIFF.LEGACY_DCU_CONTENT', 'blocker')])
+        self.assertEqual(self.scan('uidcui.txt', b'uidcui unrelated\n')[0], [])
+
+    def test_new_file_or_directory_blocks_even_without_text(self):
+        for path in ('docs/DCU.md', 'src/dcu/kernel.cc', 'src/DcuKernel.cc'):
+            with self.subTest(path=path):
+                findings, _ = self.scan(path, b'')
+                self.assertEqual([(f['rule_id'], f['level']) for f in findings],
+                                 [('SENSITIVE_DIFF.LEGACY_DCU_PATH', 'blocker')])
+
+    def exception_policy(self, **fields):
+        entry = dict(repository='different/project', path='vendor/api.h',
+                     upstream='example/sdk', commit='a' * 40)
+        entry.update(fields)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'policies'
+            shutil.copytree(ROOT / 'policies', root)
+            path = root / 'pr' / 'hygon-pr-gate-v1.2.yaml'
+            policy = yaml.safe_load(path.read_text(encoding='utf-8'))
+            policy['sensitive_diff']['legacy_dcu']['upstream_exceptions'] = [entry]
+            path.write_text(yaml.safe_dump(policy), encoding='utf-8')
+            return load_policy(root, 'different/project')
+
+    def test_upstream_contract_is_exact_and_does_not_cover_other_occurrences(self):
+        self.policy = self.exception_policy(identifiers=['USE_DCU_LIB'])
+        self.assertEqual(self.scan('vendor/api.h', b'USE_DCU_LIB')[0], [])
+        for line in (b'USE_DCU_LIB_EXTRA', b'use_dcu_lib', b'USE_DCU_LIB // DCU'):
+            self.assertEqual(self.scan('vendor/api.h', line)[0][0]['level'], 'blocker')
+        self.assertEqual(self.scan('vendor/api.c', b'USE_DCU_LIB')[0][0]['level'], 'blocker')
+        self.policy = self.exception_policy(repository='other/project', identifiers=['USE_DCU_LIB'])
+        self.assertEqual(self.scan('vendor/api.h', b'USE_DCU_LIB')[0][0]['level'], 'blocker')
+
+    def test_upstream_snapshot_requires_exact_bytes_and_only_exempts_content(self):
+        data = b'// DCU\n'
+        digest = hashlib.sha256(data).hexdigest()
+        self.policy = self.exception_policy(sha256=digest)
+        findings, status = self.scan('vendor/api.h', data)
+        self.assertEqual(findings, [])
+        self.assertIn('example/sdk@', status['detail'])
+        self.assertEqual(self.scan('vendor/api.h', data + b' ')[0][0]['level'], 'blocker')
+        self.assertEqual(self.scan('vendor/other.h', data)[0][0]['level'], 'blocker')
+        self.policy = self.exception_policy(path='vendor/dcu.h', sha256=digest)
+        findings, _ = self.scan('vendor/dcu.h', data)
+        self.assertEqual([f['rule_id'] for f in findings], ['SENSITIVE_DIFF.LEGACY_DCU_PATH'])
+
+    def test_invalid_exceptions_fail_closed(self):
+        for entry in (dict(path='docs/*', identifiers=['USE_DCU_LIB']),
+                      dict(identifiers=['DCU']), dict(identifiers=['DCU_.*']),
+                      dict(commit='main', identifiers=['USE_DCU_LIB']), dict(sha256='abc')):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                self.exception_policy(**entry)
+
+    def test_registry_exception_only_covers_the_required_namespace(self):
+        prefix = b'harbor.sourcefind.cn:5443/dcu/'
+        self.assertEqual(self.scan('run.sh', prefix + b'base/image')[0], [])
+        for line in (b'not-' + prefix + b'image', prefix + b'dcu/image', prefix + b'image # DCU'):
+            self.assertEqual(self.scan('run.sh', line)[0][0]['level'], 'blocker')
 
     def test_unreadable_content_is_invalid(self):
         for content in (None, b'abc\x00def', b'\xfftext'):
