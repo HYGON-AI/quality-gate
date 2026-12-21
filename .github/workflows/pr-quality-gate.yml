@@ -22,6 +22,11 @@ jobs:
     name: ${{ matrix.display_name }}
     runs-on: ${{ fromJSON(inputs.runner_labels) }}
     timeout-minutes: 45
+    # Each matrix child writes exactly one distinct key, even when blocked.
+    outputs:
+      compliance: ${{ steps.scan.outputs.compliance }}
+      quality: ${{ steps.scan.outputs.quality }}
+      security: ${{ steps.scan.outputs.security }}
 
     strategy:
       fail-fast: false
@@ -67,6 +72,7 @@ jobs:
         uses: ./quality-gate
 
       - name: ${{ matrix.display_name }}
+        id: scan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -86,7 +92,8 @@ jobs:
           git -C target cat-file -e "${HEAD_SHA}^{commit}"
           test "$(git -C target rev-parse "${HEAD_SHA}^{commit}")" = "$HEAD_SHA"
 
-          summary="$RUNNER_TEMP/${CHECK_NAME}.md"
+          report_dir=$(mktemp -d "$RUNNER_TEMP/quality-gate.XXXXXXXX")
+          summary="$report_dir/${CHECK_NAME}.md"
           # Bound the native Python process (not Docker containers, which have
           # their own limits). Prevent a gate defect exhausting the CI host.
           ulimit -v 4194304
@@ -102,19 +109,16 @@ jobs:
               --checks "$CHECK_SCANNERS" \
               --display-name "$CHECK_DISPLAY_NAME" \
               --github-annotations \
+              --group-output "$GITHUB_OUTPUT" \
               --summary "$summary"
           result=$?
           set -e
 
           if test -f "$summary"; then
+            # Keep full diagnostics in the job log, not a second Summary card.
             cat "$summary"
-            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
           else
-            {
-              echo "# ${CHECK_NAME}"
-              echo ""
-              echo "Invalid scan: no result summary was generated (exit=$result). Check native resource/time limits and the last phase log."
-            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Invalid scan: no result summary was generated (exit=$result). Check native resource/time limits and the last phase log."
             result=1
           fi
 
@@ -133,34 +137,64 @@ jobs:
         env:
           CHECKS_RESULT: ${{ needs.incremental_check.result }}
           QUALITY_GATE_SHA: ${{ job.workflow_sha }}
+          COMPLIANCE: ${{ needs.incremental_check.outputs.compliance }}
+          QUALITY: ${{ needs.incremental_check.outputs.quality }}
+          SECURITY: ${{ needs.incremental_check.outputs.security }}
         shell: bash
         run: |
           set -euo pipefail
 
+          blocks=0 notes=0 missing=0
+          rows=() sections=()
+          collect() {
+            # The first line has two counts; all Markdown is opaque data.
+            local label="$1" report="$2" counts body
+            counts=${report%%$'\n'*}
+            body=${report#*$'\n'}
+            if [[ "$body" != '| '* || ! "$counts" =~ ^([0-9]{1,10})\ ([0-9]{1,10})$ ]]; then
+              rows+=("| **$label** | ⚠️ 摘要缺失 | — | — | 请查看对应 Job 日志 |")
+              missing=$((missing + 1))
+              return
+            fi
+            blocks=$((blocks + 10#${BASH_REMATCH[1]}))
+            notes=$((notes + 10#${BASH_REMATCH[2]}))
+            rows+=("${body%%$'\n'*}")
+            if [[ "$body" == *$'\n'* ]]; then
+              sections+=("${body#*$'\n'}")
+            fi
+          }
+          collect 代码合规 "$COMPLIANCE"
+          collect 代码质量 "$QUALITY"
+          collect 代码安全 "$SECURITY"
+
+          # Only the matrix conclusion decides the required check.
+          result=1
+          decision="❌ **质量门禁未通过**：至少一项检查失败、未完成或扫描无效。"
           if test "$CHECKS_RESULT" = "success"; then
-            display_result="Passed / 通过"
-            decision="✅ **质量门禁通过；是否可合并以仓库保护规则为准。**"
             result=0
-          else
-            display_result="Failed / 未通过"
-            decision="❌ **质量门禁未通过：至少一项检查失败、未完成或扫描无效。**"
-            result=1
+            decision="✅ **质量门禁通过**；是否可合并以仓库保护规则为准。"
           fi
 
           {
-            echo "# All required checks · PR 门禁汇总"
+            echo "## PR 门禁报告"
             echo ""
-            echo "$decision"
+            if (( missing == 3 )); then
+              echo "$decision ⚠️ 暂无可用摘要，见各 Job 日志。"
+            elif (( missing )); then
+              echo "$decision ⚠️ 缺少 $missing 组摘要；已收到的结果中有 $blocks 项阻断，$notes 项仅提示。"
+            else
+              echo "$decision $blocks 项阻断，$notes 项仅提示。"
+            fi
             echo ""
+            echo "| 检查组 | 结果 | 阻断 | 提示 | 主要问题 |"
+            echo "| --- | --- | ---: | ---: | --- |"
+            printf '%s\n' "${rows[@]}"
+            for section in "${sections[@]}"; do
+              printf '%s\n' "$section"
+            done
+            echo ""
+            echo "---"
             echo "门禁版本：${QUALITY_GATE_VERSION} · 执行 SHA：${QUALITY_GATE_SHA}"
-            echo ""
-            echo '<details><summary>汇总状态</summary>'
-            echo ""
-            echo "| Check Group / 检查组 | Status / 状态 |"
-            echo "| --- | --- |"
-            echo "| Incremental Checks / 增量检查 | $display_result |"
-            echo ""
-            echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
 
           exit "$result"

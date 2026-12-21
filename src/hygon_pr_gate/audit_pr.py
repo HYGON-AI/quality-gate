@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from hygon_quality_security.credential_formats import redact_credentials
 from hygon_quality_security.models import scanner_status
 
+from .actions_report import GROUPS, write_group_output
 from .git_scope import PRGitError, collect_scope
 from .local_executor import LocalDockerExecutor, LocalExecutionError
 from .pr_security import scan_pr_security
@@ -116,7 +117,7 @@ def _emit_github_annotations(data: Dict[str, Any], maximum: int = 50) -> None:
         if item.get('level') == 'blocker' or key not in seen:
             visible.append(item)
         seen.add(key)
-    # Keep every finding in the summary, but do not flood the PR UI.
+    # Full findings remain in the job log. Do not flood the PR UI.
     blockers = [f for f in visible if f.get('level') == 'blocker']
     advisories = [f for f in visible if f.get('level') != 'blocker']
     shown = (blockers + advisories[:10])[:maximum]
@@ -124,7 +125,7 @@ def _emit_github_annotations(data: Dict[str, Any], maximum: int = 50) -> None:
         print(_github_annotation(item))
     if len(findings) > len(shown):
         print(
-            "::notice title=Quality Gate::{} findings omitted; see Job Summary".format(
+            "::notice title=Quality Gate::{} findings omitted; see Summary and job log".format(
                 len(findings) - len(shown)
             )
         )
@@ -249,6 +250,8 @@ def run_gate(args: argparse.Namespace) -> Tuple[Path, int]:
     render_summary(data, summary)
     if getattr(args, "github_annotations", False):
         _emit_github_annotations(data)
+    if getattr(args, "group_output", None) and data["display_name"] in GROUPS:
+        write_group_output(data, args.group_output)
     if data["operational_error"]:
         return summary, 1
     if any(item.get("level") == "blocker" for item in data["findings"]):
@@ -264,6 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--head", required=True)
     parser.add_argument("--policy-root", type=Path, required=True)
     parser.add_argument("--summary", type=Path, required=True)
+    parser.add_argument("--group-output", type=Path, help="Actions output file for a matrix group")
     parser.add_argument(
         "--checks",
         default="all",
