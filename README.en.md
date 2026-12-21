@@ -19,7 +19,9 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
   </thead>
   <tbody>
     <tr>
-      <th rowspan="12" align="center" valign="top"><strong>Code compliance</strong></th>
+      <th rowspan="12" align="center" valign="top">
+        <h3 align="center">🟦&nbsp;Code<br>compliance</h3>
+      </th>
       <td>Commit identity</td>
       <td>Author, committer, email, subject or body matches a <a href="policies/brand/forbidden-identities-v1.yaml">prohibited identity</a></td>
       <td align="center">🔴&nbsp;Block</td>
@@ -80,7 +82,9 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
       <td align="center">🟡&nbsp;Advisory</td>
     </tr>
     <tr>
-      <th rowspan="13" align="center" valign="top"><strong>Code quality</strong></th>
+      <th rowspan="13" align="center" valign="top">
+        <h3 align="center">🟪&nbsp;Code<br>quality</h3>
+      </th>
       <td>Paths and symlinks</td>
       <td>Control characters in paths, absolute symlink targets or links escaping the repository</td>
       <td align="center">🔴&nbsp;Block</td>
@@ -146,7 +150,9 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
       <td align="center">🟡&nbsp;Advisory</td>
     </tr>
     <tr>
-      <th rowspan="9" align="center" valign="top"><strong>Code security</strong></th>
+      <th rowspan="9" align="center" valign="top">
+        <h3 align="center">🟩&nbsp;Code<br>security</h3>
+      </th>
       <td>Mining</td>
       <td>Known miner names or pool protocols in scripts or configuration</td>
       <td align="center">🔴&nbsp;Block</td>

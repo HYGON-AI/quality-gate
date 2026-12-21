@@ -19,7 +19,10 @@ HYGON Quality Gate 在 GitHub Pull Request 中检查**代码合规、代码质�
   </thead>
   <tbody>
     <tr>
-      <th rowspan="12" align="center" valign="top"><strong>代码合规</strong><br><sub>Code compliance</sub></th>
+      <th rowspan="12" align="center" valign="top">
+        <h3 align="center">🟦&nbsp;代码合规</h3>
+        <strong>Code compliance</strong>
+      </th>
       <td>提交身份</td>
       <td>作者、提交者的姓名或邮箱，提交标题或正文命中<a href="policies/brand/forbidden-identities-v1.yaml">禁用身份规则</a></td>
       <td align="center">🔴&nbsp;强制阻断</td>
@@ -80,7 +83,10 @@ HYGON Quality Gate 在 GitHub Pull Request 中检查**代码合规、代码质�
       <td align="center">🟡&nbsp;仅提示</td>
     </tr>
     <tr>
-      <th rowspan="13" align="center" valign="top"><strong>代码质量</strong><br><sub>Code quality</sub></th>
+      <th rowspan="13" align="center" valign="top">
+        <h3 align="center">🟪&nbsp;代码质量</h3>
+        <strong>Code quality</strong>
+      </th>
       <td>Git 路径与链接</td>
       <td>路径含控制字符；符号链接指向绝对路径或仓库外部</td>
       <td align="center">🔴&nbsp;强制阻断</td>
@@ -146,7 +152,10 @@ HYGON Quality Gate 在 GitHub Pull Request 中检查**代码合规、代码质�
       <td align="center">🟡&nbsp;仅提示</td>
     </tr>
     <tr>
-      <th rowspan="9" align="center" valign="top"><strong>代码安全</strong><br><sub>Code security</sub></th>
+      <th rowspan="9" align="center" valign="top">
+        <h3 align="center">🟩&nbsp;代码安全</h3>
+        <strong>Code security</strong>
+      </th>
       <td>挖矿</td>
       <td>脚本或配置命中已知矿工程序、矿池通信协议等特征</td>
       <td align="center">🔴&nbsp;强制阻断</td>
