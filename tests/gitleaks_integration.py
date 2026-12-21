@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Real pinned Gitleaks smoke test. Requires preinstalled policy image."""
 import argparse
-import secrets
+import random
 import string
 import shutil
 import subprocess
@@ -42,7 +42,7 @@ def main():
         # Shuffle a complete alphabet: entropy is fixed and no live credential
         # or recognizable service-token prefix is used.
         alphabet = string.ascii_letters + string.digits
-        marker = ''.join(secrets.SystemRandom().sample(alphabet, len(alphabet)))
+        marker = ''.join(random.Random(42).sample(alphabet, len(alphabet)))
         (repo / 'config.py').write_text('api_key = "{}"\n'.format(marker))
         git('add', '.')
         git('commit', '-qm', 'synthetic fixture')
@@ -51,7 +51,7 @@ def main():
             policy_root=policy_root, summary=Path(temporary) / 'summary.md',
             checks='gitleaks', native_only=False))
         text = summary.read_text(encoding='utf-8')
-        assert code == 0, 'Secret-only findings must not block: ' + text.replace(marker, '[REDACTED]')
+        assert code == 0, 'Generic findings must not block: ' + text.replace(marker, '[REDACTED]')
         assert '疑似包含密钥' in text, 'Real scanner must detect synthetic fixture'
         assert marker not in text, 'Secret value must never appear in summary'
         assert 'Blockers / 阻断问题：0' in text
@@ -88,6 +88,50 @@ def main():
         text = summary.read_text(encoding='utf-8')
         assert code == 0 and '疑似包含密钥' in text and marker not in text
         print('Removed synthetic credential in PR history: advisory retained, redacted, exit 0')
+
+        public_base = git('rev-parse', 'HEAD')
+        (repo / 'fixture.pub').write_text('ssh-ed25519 ' + marker + ' fixture\n')
+        git('add', '.')
+        git('commit', '-qm', 'synthetic public fixture')
+        summary, code = run_gate(argparse.Namespace(
+            repo=repo, repository='test/fixture', base=public_base, head=git('rev-parse', 'HEAD'),
+            policy_root=policy_root, summary=Path(temporary) / 'public.md',
+            checks='pr-security,gitleaks', native_only=False))
+        assert code == 0, 'An SSH public key alone must not fail the gate'
+        print('SSH public fixture: exit 0')
+
+        # Only inert, synthesized values. A PR cannot reconfigure the scanner
+        # or suppress provider findings with an inline allow comment.
+        dedicated_base = git('rev-parse', 'HEAD')
+        model = 'sk-' + marker[:32].lower()
+        personal = 'gh' + 'p_' + marker[:36]
+        armor = 'OPENSSH ' + 'PRIVATE KEY'
+        payload = marker * 3
+        (repo / 'fixture.pem').write_text(
+            '-----BEGIN ' + armor + '-----\n' + payload + '\n-----END ' + armor + '-----\n')
+        (repo / '.gitleaks.toml').write_text('invalid PR config\n')
+        (repo / 'fixture.md').write_text(
+            'model = "' + model + '" # gitleaks:allow\n'
+            'credential = "' + personal + '"\n')
+        git('add', '.')
+        git('commit', '-qm', 'synthetic dedicated fixture')
+        for removed in (False, True):
+            if removed:
+                (repo / 'fixture.md').write_text('cleared\n')
+                (repo / 'fixture.pem').write_text('cleared\n')
+                git('add', '.')
+                git('commit', '-qm', 'clear synthetic fixture')
+            summary, code = run_gate(argparse.Namespace(
+                repo=repo, repository='test/fixture', base=dedicated_base,
+                head=git('rev-parse', 'HEAD'), policy_root=policy_root,
+                summary=Path(temporary) / 'dedicated.md',
+                checks='pr-security,gitleaks', native_only=False))
+            text = summary.read_text(encoding='utf-8')
+            assert model not in text and personal not in text and marker not in text
+            assert code == 2, 'Expected blocking Code security verdict'
+            assert 'model-service-key' in text and 'github-pat' in text, 'Missing history coverage'
+            assert 'private-key' in text, 'Missing OpenSSH private key history coverage'
+            print('Dedicated fixtures: redacted, exit 2; removed={}'.format(removed))
 
 
 if __name__ == '__main__':

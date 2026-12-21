@@ -10,6 +10,8 @@ version: "1.1.0"
 scanners:
   gitleaks:
     enabled: true
+    # Default only. Reviewed credential and private-key rule IDs in
+    # scanner_parsers.py block; confidence alone is not a verdict.
     finding_level: advisory
     placeholder_filter:
       enabled: true

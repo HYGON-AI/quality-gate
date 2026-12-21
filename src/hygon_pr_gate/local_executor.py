@@ -174,18 +174,23 @@ class LocalDockerExecutor:
 
     def _gitleaks(self, repo, scope, reports):
         report = reports / 'gitleaks.json'
+        rules = self.policy_root / 'quality-security' / 'gitleaks.toml'
+        if not rules.is_file():
+            raise LocalExecutionError('missing central Gitleaks rules')
         completed = self._docker('gitleaks', repo, reports, [
             'detect', '--source', '/repo', '--redact', '--report-format', 'json',
+            '--config', '/gate/gitleaks.toml', '--ignore-gitleaks-allow',
+            '--gitleaks-ignore-path', '/gate',
             '--report-path', '/reports/gitleaks.json', '--log-opts',
             '{}..{}'.format(scope['base'], scope['head']),
-        ], allowed=(0, 1))
+        ], mounts=[(rules, '/gate/gitleaks.toml', 'ro')], allowed=(0, 1))
         _require_report(report, completed)
         # A missing report is a scanner failure, never a clean scan.
         findings, summary = parse_gitleaks(
             report, source_repo=repo, target_commit=scope['head'],
             placeholder_config=self.quality['scanners']['gitleaks'].get('placeholder_filter', {}))
         return findings, self._status('gitleaks', findings, str(self.images['gitleaks']),
-            '密钥检测仅提示、不阻断；已脱敏；忽略占位符 {} 个'.format(summary['ignored_placeholders']))
+            '专用凭证与私钥阻断；通用疑似密钥仅提示。已脱敏；忽略占位符 {} 个'.format(summary['ignored_placeholders']))
 
     def _semgrep(
         self, repo: Path, scope: Dict[str, Any], reports: Path, paths: List[str]

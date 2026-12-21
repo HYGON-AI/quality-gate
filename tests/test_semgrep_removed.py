@@ -21,12 +21,13 @@ class SemgrepRemovedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unknown PR check'):
             _selected_checks('semgrep')
 
-    def test_security_name_preserved_with_gitleaks_only(self):
+    def test_security_name_preserved_with_native_guard_and_gitleaks(self):
         self.assertEqual(_check_display_name(['gitleaks'])[0], 'Code security')
         workflow = yaml.safe_load((ROOT / '.github/workflows/pr-quality-gate.yml').read_text(encoding='utf-8'))
         matrix = workflow['jobs']['incremental_check']['strategy']['matrix']['include']
         security = next(row for row in matrix if row['check_id'] == 'security-check')
-        self.assertEqual(security['scanners'], 'gitleaks')
+        self.assertEqual(security['scanners'], 'pr-security,gitleaks')
+        self.assertEqual(_check_display_name(_selected_checks(security['scanners']))[0], 'Code security')
         self.assertEqual(workflow['jobs']['hygon-pr-gate-result-check']['name'], 'All required checks')
 
     def test_executor_defaults_exclude_semgrep(self):

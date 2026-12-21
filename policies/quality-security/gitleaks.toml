@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+# Loaded from the trusted gate, never from the repository under review.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "github-installation-stateless"
+description = "GitHub App stateless installation token"
+regex = '''\bghs_[0-9]{1,20}_eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b'''
+keywords = ["ghs_"]
+
+[[rules]]
+id = "model-service-key"
+description = "Model provider key (shared format including DeepSeek)"
+regex = '''\bsk-[a-z0-9]{32}\b'''
+keywords = ["sk-"]

@@ -1,175 +1,88 @@
 # HYGON Quality Gate
 
-HYGON Quality Gate is a reusable GitHub Actions workflow for incremental pull
-request quality, security, and open-source compliance checks. It evaluates only
-the commits, files, and changed lines introduced by a pull request.
+[中文](README.md) · [Workflow template](examples/workflows/quality-gate.yml) · [Gate policy](policies/pr/hygon-pr-gate-v1.2.yaml) · [Report a security issue](SECURITY.md)
 
-[中文文档](README.md)
+The gate checks the commits, files and lines introduced by a GitHub pull request. It does not replace a repository-wide audit before publication.
 
-Binary artifacts: `.pt` with a ZIP header, `.tar` with a ustar header and
-checksum, and `.tgz` with a gzip header receive an explicit manual-review
-advisory instead of sensitive-text scanning. Contents are NOT scanned or
-certified safe/valid. Review provenance, licenses and contents separately.
-The gate never loads models, deserializes or extracts/executes these artifacts.
-Path, size and other checks remain unchanged. Renamed plain text is still
-scanned; unknown binaries and legacy pickle `.pt` remain Invalid Scan.
+**Reading the results:** 🔴 Block means fix and rerun. 🟡 Advisory means review; the finding alone does not prevent merging. ⚠️ Invalid Scan means the scan could not finish. All three groups must succeed for `Checks / All required checks` to pass.
 
-This document describes `v2.0.15`. Release tags remain fixed; `stable` is the rolling upgrade entry point.
+## Code compliance
 
-v2.0.15 restores blocking of new DCU tokens. See [policy and exceptions](docs/releases/v2.0.15.md).
+| Check | Condition | Result |
+| --- | --- | --- |
+| Commit identity | Author, committer, email, subject or body matches a [prohibited identity](policies/brand/forbidden-identities-v1.yaml) | 🔴 Block |
+| Paths and text | A changed path or added line matches a prohibited identity | 🔴 Block |
+| Root legal files | Removal, rewriting or reordering of existing `LICENSE`, `NOTICE` or `COPYING` content, including `.md` and `.txt` variants | 🔴 Block |
+| Existing headers | Removed or replaced copyright, SPDX, recognized license terms or disclaimers | 🔴 Block |
+| New SPDX declarations | Unapproved ID or compound expression outside the [admission policy](policies/base/hygon-open-source-v1.4.yaml) | 🔴 Block |
+| New HYGON source | HYGON notice without SPDX or a recognized complete license notice | 🔴 Block |
+| Platform names in paths | A `DCU` token in a new, copied or renamed destination path | 🔴 Block |
+| Platform names in text | A `DCU` token in added documentation, comments, identifiers, logs or other text outside approved exceptions | 🔴 Block |
+| New source of uncertain origin | Other incomplete copyright or license declarations | 🟡 Advisory |
+| Third-party inventory | Modification, removal or move of root `THIRD_PARTY_NOTICES.md` | 🟡 Advisory |
+| Visible output | `AMD` or `XGMI` wording requiring review in messages, errors or help | 🟡 Advisory |
+| Binary artifacts | ZIP-based `.pt`, `.tar` and `.tgz` with recognized headers. Contents are not scanned; verify provenance, licensing and contents manually | 🟡 Advisory |
 
-v2.0.14 fixes binary-artifact text-scan handling and the Python 3.9 CI environment; see [release notes](docs/releases/v2.0.14.md).
+Source header checks cover the first **100 lines**. Approved individual SPDX IDs are `MIT`, `BSD-3-Clause`, `Apache-2.0` and `OpenMDW-1.1`. Preserve original notices. Do not add HYGON copyright indiscriminately. Exact upstream interface or file exceptions require central review and do not exempt new paths.
 
-v2.0.13 raises the active PR policy's per-file text scan limit from 4 MiB to
-16 MiB so medium-sized knowledge indexes are scanned in full. Oversized text
-still invalidates the scan; no files are exempted. Legacy v1.1 policy and
-large-file review/block thresholds are unchanged. See [release notes](docs/releases/v2.0.13.md).
+## Code quality
 
-v2.0.12 removes Semgrep from PR checks. Code security now runs Gitleaks only;
-Python/JS/TS static security analysis is no longer provided. Other checks and
-scanner-failure blocking remain unchanged. See [release notes](docs/releases/v2.0.12.md).
+| Check | Condition | Result |
+| --- | --- | --- |
+| Paths and symlinks | Control characters in paths, absolute symlink targets or links escaping the repository | 🔴 Block |
+| Oversized files | A new or copied Git blob over 50 MiB, or a file newly crossing that threshold | 🔴 Block |
+| Encoding | Introduced invalid UTF-8, replacement characters (`U+FFFD`) or dangerous control characters | 🔴 Block |
+| Python syntax | Syntax error under the gate interpreter | 🔴 Block |
+| YAML / yamllint | Definite syntax errors, duplicate keys or an Actions workflow that is not a single mapping document | 🔴 Block |
+| Ruff | `E9*`, `F7*`, `F823`, including invalid control flow or a local name referenced before assignment | 🔴 Block |
+| ShellCheck | Shell script errors | 🔴 Block |
+| actionlint | Workflow errors, including invalid syntax or expressions | 🔴 Block |
+| Large files | Over 10 MiB without triggering the 50 MiB blocker; the text limit still applies | 🟡 Advisory |
+| Syntax review | Native checks detect pre-existing errors in a comment-only edit, or identify a Helm template requiring rendered validation | 🟡 Advisory |
+| Ruff | `F63*` and `F82*` except `F823`, including `F821` and `F822` | 🟡 Advisory |
+| ShellCheck / actionlint | ShellCheck warnings and info; actionlint `runner-label` diagnostics | 🟡 Advisory |
+| Workflow dependencies | An external action or reusable workflow not pinned to a full commit SHA, or a `docker://` image without a digest | 🟡 Advisory |
 
-v2.0.11 defers candidate overflow for internal Python bindings such as generated
-kernel names. Reading an overflowed value at a runtime output still invalidates
-the scan; resource limits and file coverage are unchanged.
-See [release notes](docs/releases/v2.0.11.md).
+**Separate coverage limit:** Text over 16 MiB, unknown binary formats or incomplete analysis cause ⚠️ Invalid Scan. For example, a 20 MiB text file cannot pass even though the Git size check alone is advisory.
 
-v2.0.10 reuses unchanged bounded branch values to improve analysis scaling,
-and checks only direct `.github/workflows/` YAML files as executable workflows.
-Nested configuration YAML remains validated. Resource limits and genuine
-workflow checks stay enabled. See [release notes](docs/releases/v2.0.10.md).
+## Code security
 
-v2.0.9 fixes expression-depth failures on long addition chains such as lightop's
-build-source lists. String detection, incremental origins and resource limits
-remain enforced. See [release notes](docs/releases/v2.0.9.md).
+| Check | Condition | Result |
+| --- | --- | --- |
+| Mining | Known miner names or pool protocols in scripts or configuration | 🔴 Block |
+| Password and credential access | Detected reads of password stores, browser logins, SSH private keys, Git/cloud credentials, Kubernetes configuration or service account tokens | 🔴 Block |
+| Bulk disclosure | Dumps of Secrets, GitHub context or process environment | 🔴 Block |
+| Logs and transfers | Detected credential disclosure in logs or outbound request data | 🔴 Block |
+| GitHub tokens | Hardcoded classic or fine-grained PATs, OAuth, App user/installation or refresh tokens matching complete formats | 🔴 Block |
+| Model service keys | Key formats shared by services including DeepSeek, or provider rules for OpenAI, Anthropic and others | 🔴 Block |
+| Private keys | OpenSSH, RSA, EC, DSA, PKCS#8 and other private key material, including encrypted keys | 🔴 Block |
+| Other dedicated credentials | Gitleaks hits on [listed rules](src/hygon_quality_security/scanner_parsers.py), including GitLab, npm, PyPI, cloud services and webhooks | 🔴 Block |
+| Generic suspected secrets | High entropy or a generic pattern without a dedicated blocking match | 🟡 Advisory |
 
-v2.0.8 fixes unbounded Python branch analysis, gitlink handling and caller-config
-bypasses, improves operational diagnostics, and admits approved OpenMDW-1.1 SPDX
-headers. See [release notes](docs/releases/v2.0.8.md) for limits and rollout requirements.
+[Static checks](src/hygon_pr_gate/pr_security.py) do not run PR code or test credentials online. Matching a format does not prove validity or identify an issuer. SSH public keys, placeholders and ordinary CI secret references are not leaks by themselves.
 
-v2.0.7 renames the three check groups while preserving the aggregate check and internal job IDs.
-PR scans remove Lizard, YAML formatting, ShellCheck style diagnostics and CRLF advisories.
-Semgrep scans only Python/JS/TS; C/C++ is explicitly out of scope. Unknown parsing errors,
-tool failures and missing reports from retained scanners still fail the gate.
+Gitleaks checks commits introduced by the PR. **Deleting a key in a later commit does not remove the exposure.** Revoke or rotate real credentials, investigate usage and clean the affected history. Never paste secret values into PR comments.
 
-## Quick start
+## Setup and troubleshooting
 
-1. Copy [`examples/workflows/quality-gate.yml`](examples/workflows/quality-gate.yml)
-   to `.github/workflows/quality-gate.yml` in the target repository.
-2. Update `pull_request.branches` for the target repository.
-3. Replace `QUALITY_GATE_REF` with a reviewed release tag or full Commit SHA.
+1. Copy the [workflow template](examples/workflows/quality-gate.yml) to `.github/workflows/quality-gate.yml` and set `pull_request.branches` to the intended **base branches**.
+2. Replace `QUALITY_GATE_REF` with `stable` for central upgrades or a reviewed full commit SHA for a fixed revision. Allow the reference in the runner group.
+3. Open a test PR. Check that all three groups report results and require **`Checks / All required checks`** in the matching ruleset or branch protection.
+4. Open **Checks → failing group → Job Summary** for file locations, remediation, gate version and SHA. For `Invalid Scan`, check the failing stage, images, resource limits and reports.
 
-The following example uses the fixed release
-[`v2.0.8`](https://github.com/HYGON-AI/quality-gate/releases/tag/v2.0.8):
+> A merge check does not automatically restrict direct pushes, branch creation or other CI. Before executing PR code on self-hosted runners, require authorization and trusted checks for the same head SHA. Never reuse an earlier verdict for a new commit.
 
-```yaml
-jobs:
-  checks:
-    name: Checks
-    uses: HYGON-AI/quality-gate/.github/workflows/pr-quality-gate.yml@v2.0.8
-    permissions:
-      contents: read
-```
+<details>
+<summary>For maintainers: runner setup and local tests</summary>
 
-A full Commit SHA provides stronger immutability and is suitable for
-repositories that require strict version pinning. A reviewed release tag may
-be used when centralized upgrades are preferred.
-
-Existing `@stable` consumers need no caller change. The runner group's selected
-workflows must allow the chosen reference, such as
-`HYGON-AI/quality-gate/.github/workflows/pr-quality-gate.yml@refs/tags/stable`.
-
-Configure the following Required Check in the target repository's branch
-protection settings or Ruleset:
-
-```text
-Checks / All required checks
-```
-
-## Checks
-
-Gitleaks findings are advisory and redacted; they do not block merging.
-
-| Job | Checks |
-| --- | --- |
-| Code compliance | <ol><li>Commit author, committer, email, and message fields</li><li>LICENSE/NOTICE/COPYING files, original copyright notices, and SPDX identifiers</li><li><code>THIRD_PARTY_NOTICES.md</code> changes</li><li>Organization and platform wording in newly added content</li></ol> |
-| Code quality | <ol><li>Unsafe symbolic links, abnormal paths, Git blobs, and large files</li><li>UTF-8 and abnormal characters</li><li>Python/YAML syntax and Workflow references</li><li>Ruff high-confidence rules</li><li>ShellCheck non-style diagnostics</li><li>actionlint Workflow validity</li><li>yamllint syntax and duplicate keys</li></ol> |
-| Code security | Gitleaks secret detection, redacted and advisory only; no Semgrep static security scan |
-| All required checks | <ol><li>Aggregation of the preceding results</li><li>A single branch-protection check and Job Summary</li></ol> |
-
-Action and reusable workflow references in the target repository that are not
-pinned to full Commit SHAs are reported as advisories and do not block merging.
-
-Each check group writes its complete report to the Job log and GitHub Job
-Summary. Blockers and advisories are also emitted as escaped file/line
-annotations so developers can locate findings directly on the Actions page.
-
-## Scope
-
-This repository contains only:
-
-- the reusable PR workflow;
-- one universal, centrally reviewed incremental gate policy;
-- the minimum Python implementation required by the workflow;
-- native and scanner-output tests.
-
-Any public or private repository can call the same reviewed version without a
-repository-specific profile. The PR gate blocks only high-confidence
-incremental problems, including forbidden identity fields,
-definite syntax errors, legal-file or original-header damage, unsupported SPDX
-additions. DCU tokens in new destination paths or added lines block by default,
-including documentation, comments, identifiers and logs. Unchanged historical lines
-are not rescanned. Request centrally reviewed exceptions for required external
-contracts or exact upstream files rather than renaming external APIs.
-AMD/XGMI wording remains advisory.
-
-Whole-repository open-source compliance audit skills, quality and security
-audit skills, history-rewrite skills, remediation reports, target repository
-source, credentials, caches, and runner data are intentionally excluded.
-
-Repository mode, upstream provenance, third-party registration, complete
-license obligations, whole-tree file headers, historical metadata, and full
-quality/security coverage remain part of periodic whole-repository audits.
-Precise exceptions for protected external contracts must be centrally reviewed
-in the universal policy and must not be supplied by an untrusted caller.
-
-Ordinary YAML accepts multiple documents and custom tags without constructing objects.
-Malformed documents and duplicate keys still block; Actions must be a single mapping.
-Recognized Helm templates require rendered validation, not a claimed syntax pass.
-Existing syntax debt is advisory only for conservative comment-only changes, not a
-complete semantic baseline comparison. Unsupported language versions still need review.
-Scanner failures or missing reports remain invalid scans.
-
-### Header preservation
-
-Whitespace, line wrapping and common comment wrappers do not change a notice.
-Removing or replacing original copyright/SPDX declarations still blocks.
-Approved individual SPDX IDs are MIT, BSD-3-Clause, Apache-2.0 and OpenMDW-1.1.
-Admission does not imply legal equivalence; other IDs and compound expressions
-still require review. Original notices must be preserved.
-
-Complete standard MIT/BSD-3-Clause bodies and the Apache-2.0 boilerplate notice
-are recognized without SPDX. Removing their original terms or disclaimers
-blocks even if SPDX remains. Names alone, partial bodies and unknown variants
-do not establish license approval. Unknown-origin new files with missing
-headers remain advisory; a new HYGON notice lacking both SPDX and a recognized
-complete license remains blocking. No source is automatically rewritten and
-H1/H2/H3/originality is not inferred. Recognition is bounded by the configured
-header line limit and is not a proof of legal applicability.
-
-Internal job IDs and `Checks / All required checks` remain stable. The three
-display names are updated as listed above. Summaries show the decision,
-counts, actual version and SHA first; details are folded and scanners with no
-applicable files say so. Passing the gate does not grant permission to merge.
-
-## Version consistency
+### Version consistency
 
 The reusable workflow checks out its engine from `job.workflow_repository` at
 `job.workflow_sha`. The workflow, policies, and engine therefore always come
 from the same Commit selected by the caller; there is no second embedded engine
 SHA to maintain.
 
-## Runner requirements
+### Runner requirements
 
 The default runner labels are:
 
@@ -197,12 +110,11 @@ workflow never pulls images from the network. If an image is missing or its
 digest does not match the policy, the affected check returns `Invalid Scan`
 instead of silently passing. After provisioning or cleanup, validate each
 Gitleaks, Ruff and quality-tools reference in the policy's `images` map with `docker image inspect`.
-The legacy Semgrep configuration is retained for diagnostics, not required by PR jobs.
 
 Before allowing untrusted pull requests in a public repository to use
 self-hosted runners, review GitHub's Fork Workflow approval settings.
 
-## Local development and validation
+### Local development and validation
 
 The following commands target a Linux environment:
 
@@ -230,7 +142,7 @@ remain collapsed in the Summary.
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for
 development and security guidance.
 
-## License
 
-This project is licensed under the Apache License 2.0. See [LICENSE](LICENSE)
-and [NOTICE](NOTICE).
+</details>
+
+[Contributing](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [NOTICE](NOTICE)

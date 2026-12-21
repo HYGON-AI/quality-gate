@@ -10,10 +10,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from hygon_quality_security.credential_formats import redact_credentials
 from hygon_quality_security.models import scanner_status
 
 from .git_scope import PRGitError, collect_scope
 from .local_executor import LocalDockerExecutor, LocalExecutionError
+from .pr_security import scan_pr_security
 from .sensitive_diff_check import scan_sensitive_diff
 from .native_checks import (
     scan_compliance,
@@ -31,11 +33,13 @@ NATIVE_CHECKS = {
     "syntax-workflow": scan_syntax_and_workflows,
     "compliance": scan_compliance,
     "sensitive-diff": scan_sensitive_diff,
+    "pr-security": scan_pr_security,
 }
 EXTERNAL_CHECKS = ("gitleaks", "ruff", "quality-tools")
 ALL_CHECKS = tuple(NATIVE_CHECKS) + EXTERNAL_CHECKS
 
 CHECK_DISPLAY_NAMES = {
+    'pr-security': ('PR Security', '高危行为与专用凭证检查'),
     'gitleaks': ('Code security', '密钥泄露检查'),
     "sensitive-diff": ("Sensitive Diff Text", "Sensitive Diff Text"),
     "identity": ("Commit Identity", "提交身份"),
@@ -47,6 +51,10 @@ CHECK_DISPLAY_NAMES = {
 }
 
 CHECK_GROUP_DISPLAY_NAMES = {
+    ("pr-security", "gitleaks"): (
+        "Code security",
+        "高危行为与密钥泄露检查",
+    ),
     ("identity", "compliance", "sensitive-diff"): (
         "Code compliance",
         "治理与许可证合规",
@@ -64,7 +72,7 @@ CHECK_GROUP_DISPLAY_NAMES = {
 
 def _workflow_command_escape(value: Any, *, property_value: bool = False) -> str:
     escaped = (
-        str(value)
+        redact_credentials(str(value))
         .replace("%", "%25")
         .replace("\r", "%0D")
         .replace("\n", "%0A")
