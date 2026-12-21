@@ -851,7 +851,7 @@ def assert_shared_workflow_contract() -> None:
     assert '--display-name "$CHECK_DISPLAY_NAME"' in workflow_text
     assert "hygon_pr_gate.profile_admission" not in workflow_text
     assert "Repository policy" not in workflow_text
-    assert "# All required checks · PR 门禁汇总" in workflow_text
+    assert "## PR 门禁报告" in workflow_text
     assert "质量门禁未通过" in workflow_text
     assert "是否可合并以仓库保护规则为准" in workflow_text
     assert "Merge Allowed / 允许合并" not in workflow_text

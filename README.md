@@ -218,7 +218,8 @@ Gitleaks 检查 PR 引入的提交。**只在最后一次提交删除密钥，�
 1. 将[调用模板](examples/workflows/quality-gate.yml)复制到目标仓库的 `.github/workflows/quality-gate.yml`，将 `pull_request.branches` 设为实际要保护的**目标分支**。
 2. 将模板里的 `QUALITY_GATE_REF` 替换为 `stable`（统一升级），或经审核的完整提交 SHA（固定版本）。确认 Runner Group 允许该引用。
 3. 提交测试 PR，确认三个检查组都有结果。在对应分支的 Ruleset 或分支保护中，将 **`Checks / All required checks`** 设为必需检查。
-4. 失败时打开 PR 的 **Checks → 对应检查 → Job Summary**，查看文件、行号、处理建议及实际运行的门禁版本和 SHA。若显示 `Invalid Scan`，先查失败阶段、扫描镜像、资源限制和报告是否生成。
+4. 打开 **Actions → 本次 Quality Gate 运行 → Summary**，在 `Checks / All required checks` 下查看 **PR 门禁报告**。先看三组结果和阻断数，再按文件、行号定位问题，展开「整改建议」。报告末尾列出门禁版本和执行 SHA。
+5. 若显示「扫描无效」，打开对应 Job 的日志，检查失败步骤、镜像和资源限制。「摘要缺失」不等于零问题；明细过长时优先展示阻断项，完整扫描结果保留在各 Job 日志中。是否通过取决于实际检查结果，不取决于报告是否展示。
 
 > 合入门禁不自动拦截直接推送、新建分支或独立 CI。自托管 CI 执行 PR 代码前，调度端应核对同一提交 SHA 的授权和可信检查结果。新提交不能沿用旧结果。
 

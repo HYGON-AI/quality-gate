@@ -215,7 +215,8 @@ Gitleaks checks commits introduced by the PR. **Deleting a key in a later commit
 1. Copy the [workflow template](examples/workflows/quality-gate.yml) to `.github/workflows/quality-gate.yml` and set `pull_request.branches` to the intended **base branches**.
 2. Replace `QUALITY_GATE_REF` with `stable` for central upgrades or a reviewed full commit SHA for a fixed revision. Allow the reference in the runner group.
 3. Open a test PR. Check that all three groups report results and require **`Checks / All required checks`** in the matching ruleset or branch protection.
-4. Open **Checks → failing group → Job Summary** for file locations, remediation, gate version and SHA. For `Invalid Scan`, check the failing stage, images, resource limits and reports.
+4. Open **Actions → the Quality Gate run → Summary**. The report under `Checks / All required checks` lists all three groups, blocking and advisory counts, affected files and lines, collapsible remediation, and the gate version and SHA.
+5. For an invalid scan, inspect the failed step, images and resource limits in the corresponding job log. A missing summary does not mean zero findings. Large reports show blockers first; the individual job logs retain the full results. The check outcome is independent of report presentation.
 
 > A merge check does not automatically restrict direct pushes, branch creation or other CI. Before executing PR code on self-hosted runners, require authorization and trusted checks for the same head SHA. Never reuse an earlier verdict for a new commit.
 
@@ -283,8 +284,8 @@ PYTHONPATH=src .venv/bin/python tests/real_tools_integration.py --output /tmp/qu
 
 These commands are verification requirements, not a claim that all tests have passed.
 Release acceptance requires Linux, bootstrap and real-scanner integration results.
-PR advisories are deduplicated with at most ten UI hints; full advisory details
-remain collapsed in the Summary.
+PR advisories are deduplicated with at most ten UI hints. See the corresponding
+job log for full advisory details.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for
 development and security guidance.

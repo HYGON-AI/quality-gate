@@ -108,7 +108,8 @@ class SecurityTests(unittest.TestCase):
                 repo=ROOT, repository='test/fixture', base='a' * 40, head='b' * 40,
                 policy_root=ROOT / 'policies', summary=Path(tmp) / 'result.md',
                 checks='pr-security,gitleaks', native_only=False,
-                display_name='Code security', github_annotations=True)
+                display_name='Code security', github_annotations=True,
+                group_output=Path(tmp) / 'group-output')
             for path, data, result in [('ci.py', b'pass\n', 0),
                                        ('ci.py', MODEL.encode(), 2),
                                        (CLASSIC + '.py', b'pass\n', 2),
@@ -124,7 +125,9 @@ class SecurityTests(unittest.TestCase):
                     scan = executor.return_value.scan
                     scan.return_value = ([], [{'state': 'passed', 'scanner': 'gitleaks'}])
                     summary, code = run_gate(args)
-                text = summary.read_text(encoding='utf-8') + output.getvalue()
+                packet = args.group_output.read_text(encoding='utf-8').split('security<<')[-1]
+                self.assertIn({0: '✅ 通过', 1: '扫描无效', 2: '❌ 未通过'}[result], packet)
+                text = summary.read_text(encoding='utf-8') + output.getvalue() + packet
                 self.assertEqual(code, result, text)
                 scan.assert_called_once()
                 self.assertNotIn(MODEL, text)
