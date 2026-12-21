@@ -6,58 +6,199 @@ HYGON Quality Gate 在 GitHub Pull Request 中检查**代码合规、代码质�
 
 **如何看结果：** 🔴 强制阻断，需修复后重跑；🟡 仅提示，需复核但不单独阻断；⚠️ 扫描无效，检查未完成，不能放行。任一组未通过，汇总检查 `Checks / All required checks` 就不会通过。
 
-## 代码合规 · Code compliance
+## 门禁检查一览
 
-| 检查项 | 判定条件 | 处理 |
-| --- | --- | --- |
-| 提交身份 | 作者、提交者的姓名或邮箱，提交标题或正文命中[禁用身份规则](policies/brand/forbidden-identities-v1.yaml) | 🔴 强制阻断 |
-| 路径与文本 | 变更路径或新增文本命中禁用身份规则 | 🔴 强制阻断 |
-| 根目录许可证与声明 | 删除、改写或重排原有 `LICENSE`、`NOTICE`、`COPYING` 内容（含 `.md`、`.txt`）；允许保留原文并补充 | 🔴 强制阻断 |
-| 原文件头 | 删除或替换原版权、SPDX 声明，或破坏已识别的许可证正文、授权条件和免责声明 | 🔴 强制阻断 |
-| 新增 SPDX | 新增标识不在[准入清单](policies/base/hygon-open-source-v1.4.yaml)内，或使用未经批准的复合表达式 | 🔴 强制阻断 |
-| 新增 HYGON 源码 | 已有 HYGON 版权声明，但既无 SPDX，也无可完整识别的许可证声明 | 🔴 强制阻断 |
-| 平台名称：路径 | 新增、复制或重命名后的文件名、目录名含 `DCU` 词元 | 🔴 强制阻断 |
-| 平台名称：内容 | README、文档、代码注释、标识符、日志及提示等新增行含 `DCU` 词元；精确核准的内容除外 | 🔴 强制阻断 |
-| 新增源码归属 | 除上述阻断情形外，版权或许可证声明不完整，需确认原创、上游或第三方来源 | 🟡 仅提示 |
-| 第三方清单 | 修改、移动或删除根目录 `THIRD_PARTY_NOTICES.md` | 🟡 仅提示 |
-| 用户可见输出 | 日志、报错或帮助信息出现需复核的 `AMD` / `XGMI` 表述 | 🟡 仅提示 |
-| 二进制制品 | 文件头与后缀匹配的 ZIP 格式 `.pt`、`.tar`、`.tgz` 不扫描内部内容，需人工核对来源、许可和内容 | 🟡 仅提示 |
+<table>
+  <thead>
+    <tr>
+      <th width="15%" align="center">门禁类型</th>
+      <th width="19%" align="left">检查项</th>
+      <th width="51%" align="left">判定条件</th>
+      <th width="15%" align="center">处理结果</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th rowspan="12" align="center" valign="top"><strong>代码合规</strong><br><sub>Code compliance</sub></th>
+      <td>提交身份</td>
+      <td>作者、提交者的姓名或邮箱，提交标题或正文命中<a href="policies/brand/forbidden-identities-v1.yaml">禁用身份规则</a></td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>路径与文本</td>
+      <td>变更路径或新增文本命中禁用身份规则</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>根目录法律文件</td>
+      <td>删除、改写或重排原有 <code>LICENSE</code>、<code>NOTICE</code>、<code>COPYING</code> 内容（含 <code>.md</code>、<code>.txt</code>）；允许保留原文并补充</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>原文件头</td>
+      <td>删除或替换原版权、SPDX 声明，或破坏已识别的许可证正文、授权条件和免责声明</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>新增 SPDX</td>
+      <td>新增标识不在<a href="policies/base/hygon-open-source-v1.4.yaml">准入清单</a>内，或使用未经批准的复合表达式</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>新增 HYGON 源码</td>
+      <td>已有 HYGON 版权声明，但既无 SPDX，也无可完整识别的许可证声明</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>平台名称：路径</td>
+      <td>新增、复制或重命名后的文件名、目录名含 <code>DCU</code> 词元</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>平台名称：内容</td>
+      <td>README、文档、代码注释、标识符、日志及提示等新增行含 <code>DCU</code> 词元；精确核准的内容除外</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>新增源码归属</td>
+      <td>除上述阻断情形外，版权或许可证声明不完整，需确认原创、上游或第三方来源</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>第三方清单</td>
+      <td>修改、移动或删除根目录 <code>THIRD_PARTY_NOTICES.md</code></td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>用户可见输出</td>
+      <td>日志、报错或帮助信息出现需复核的 <code>AMD</code> / <code>XGMI</code> 表述</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>二进制制品</td>
+      <td>文件头与后缀匹配的 ZIP 格式 <code>.pt</code>、<code>.tar</code>、<code>.tgz</code> 不扫描内部内容，需人工核对来源、许可和内容</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <th rowspan="13" align="center" valign="top"><strong>代码质量</strong><br><sub>Code quality</sub></th>
+      <td>Git 路径与链接</td>
+      <td>路径含控制字符；符号链接指向绝对路径或仓库外部</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>超大文件</td>
+      <td>新增、复制的 Git Blob 超过 50 MiB，或已有文件本次首次超过 50 MiB</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>文本编码</td>
+      <td>引入非法 UTF-8、替换字符 <code>U+FFFD</code> 或危险控制字符</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>Python 语法</td>
+      <td>扫描解释器确认语法错误</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>YAML / yamllint</td>
+      <td>确定的语法错误、重复键；Actions 工作流不是单文档映射</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>Ruff</td>
+      <td><code>E9*</code>、<code>F7*</code>、<code>F823</code>，如非法控制流、局部变量赋值前引用</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>ShellCheck</td>
+      <td>Shell 脚本的 <code>error</code> 级问题</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>actionlint</td>
+      <td>工作流语法、表达式等错误</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>较大文件</td>
+      <td>超过 10 MiB 且未触发上述 50 MiB 阻断条件；仍受文本扫描上限约束</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>语法复核</td>
+      <td>原生语法检查确认仅改注释且问题已存在；识别出的 Helm 模板需渲染后验证</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>Ruff</td>
+      <td><code>F63*</code>、<code>F82*</code>（不含 <code>F823</code>），包括 <code>F821</code>、<code>F822</code></td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>ShellCheck<br>actionlint</td>
+      <td>ShellCheck 的 <code>warning</code>、<code>info</code>；actionlint 的 <code>runner-label</code></td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <td>工作流依赖</td>
+      <td>外部 Action 或可复用工作流未固定完整提交 SHA，或 <code>docker://</code> 镜像未固定摘要</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+    <tr>
+      <th rowspan="9" align="center" valign="top"><strong>代码安全</strong><br><sub>Code security</sub></th>
+      <td>挖矿</td>
+      <td>脚本或配置命中已知矿工程序、矿池通信协议等特征</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>读取密码与凭证</td>
+      <td>命中读取系统密码库、浏览器登录数据、SSH 私钥、Git/云平台凭证、Kubernetes 配置或服务账号令牌等操作</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>批量导出</td>
+      <td>整体导出 Secrets、GitHub 上下文或进程环境等高风险操作</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>日志泄露与外传</td>
+      <td>检测到将敏感凭证写入日志或作为请求数据发送</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>GitHub 令牌</td>
+      <td>硬编码符合完整格式的经典或细粒度 PAT、OAuth、GitHub App 用户/安装令牌、刷新令牌</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>模型服务密钥</td>
+      <td>符合 DeepSeek 等服务共用格式的密钥，或命中 OpenAI、Anthropic 等专用规则</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>私钥正文</td>
+      <td>检出 OpenSSH、RSA、EC、DSA、PKCS#8 等私钥材料，包括加密私钥</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>其他专用凭证</td>
+      <td>Gitleaks 命中<a href="src/hygon_quality_security/scanner_parsers.py">专用凭证规则清单</a>，如 GitLab、npm、PyPI、云服务、Webhook 凭证</td>
+      <td align="center">🔴&nbsp;强制阻断</td>
+    </tr>
+    <tr>
+      <td>通用疑似密钥</td>
+      <td>只有高随机性或通用密钥特征，未命中专用阻断规则</td>
+      <td align="center">🟡&nbsp;仅提示</td>
+    </tr>
+  </tbody>
+</table>
+
+### 判定说明
 
 源码文件头检查前 **100 行**。自动准入的单一 SPDX 标识为 `MIT`、`BSD-3-Clause`、`Apache-2.0`、`OpenMDW-1.1`。保留原权利人声明，不要给所有上游文件统一加 HYGON 版权。必须保留的上游 API、环境变量或原样文件，需在中央策略中审核精确例外；内容例外不豁免新路径。
 
-## 代码质量 · Code quality
-
-| 检查项 | 判定条件 | 处理 |
-| --- | --- | --- |
-| Git 路径与链接 | 路径含控制字符；符号链接指向绝对路径或仓库外部 | 🔴 强制阻断 |
-| 超大文件 | 新增、复制的 Git Blob 超过 50 MiB，或已有文件本次首次超过 50 MiB | 🔴 强制阻断 |
-| 文本编码 | 引入非法 UTF-8、替换字符 `U+FFFD` 或危险控制字符 | 🔴 强制阻断 |
-| Python 语法 | 扫描解释器确认语法错误 | 🔴 强制阻断 |
-| YAML / yamllint | 确定的语法错误、重复键；Actions 工作流不是单文档映射 | 🔴 强制阻断 |
-| Ruff | `E9*`、`F7*`、`F823`，如非法控制流、局部变量赋值前引用 | 🔴 强制阻断 |
-| ShellCheck | Shell 脚本的 `error` 级问题 | 🔴 强制阻断 |
-| actionlint | 工作流语法、表达式等错误 | 🔴 强制阻断 |
-| 较大文件 | 超过 10 MiB 且未触发上述 50 MiB 阻断条件；仍受文本扫描上限约束 | 🟡 仅提示 |
-| 语法复核 | 原生语法检查确认仅改注释且问题已存在；识别出的 Helm 模板需渲染后验证 | 🟡 仅提示 |
-| Ruff | `F63*`、`F82*`（不含 `F823`），包括 `F821`、`F822` | 🟡 仅提示 |
-| ShellCheck / actionlint | ShellCheck 的 `warning`、`info`；actionlint 的 `runner-label` | 🟡 仅提示 |
-| 工作流依赖 | 外部 Action 或可复用工作流未固定完整提交 SHA，或 `docker://` 镜像未固定摘要 | 🟡 仅提示 |
-
 **独立的扫描上限：** 超过 16 MiB 的待扫描文本、无法识别的二进制文件或无法完成的分析会导致 ⚠️ 扫描无效。它与 Git 文件大小规则分别判定。例如，20 MiB 的文本即使只触发大文件提示，也不能通过门禁。
-
-## 代码安全 · Code security
-
-| 检查项 | 判定条件 | 处理 |
-| --- | --- | --- |
-| 挖矿 | 脚本或配置命中已知矿工程序、矿池通信协议等特征 | 🔴 强制阻断 |
-| 读取密码与凭证 | 命中读取系统密码库、浏览器登录数据、SSH 私钥、Git/云平台凭证、Kubernetes 配置或服务账号令牌等操作 | 🔴 强制阻断 |
-| 批量导出 | 整体导出 Secrets、GitHub 上下文或进程环境等高风险操作 | 🔴 强制阻断 |
-| 日志泄露与外传 | 检测到将敏感凭证写入日志或作为请求数据发送 | 🔴 强制阻断 |
-| GitHub 令牌 | 硬编码符合完整格式的经典或细粒度 PAT、OAuth、GitHub App 用户/安装令牌、刷新令牌 | 🔴 强制阻断 |
-| 模型服务密钥 | 符合 DeepSeek 等服务共用格式的密钥，或命中 OpenAI、Anthropic 等专用规则 | 🔴 强制阻断 |
-| 私钥正文 | 检出 OpenSSH、RSA、EC、DSA、PKCS#8 等私钥材料，包括加密私钥 | 🔴 强制阻断 |
-| 其他专用凭证 | Gitleaks 命中[专用凭证规则清单](src/hygon_quality_security/scanner_parsers.py)，如 GitLab、npm、PyPI、云服务、Webhook 凭证 | 🔴 强制阻断 |
-| 通用疑似密钥 | 只有高随机性或通用密钥特征，未命中专用阻断规则 | 🟡 仅提示 |
 
 [静态检查](src/hygon_pr_gate/pr_security.py)不执行 PR 代码，不联网验证密钥。完整格式即可触发，不能据此认定凭证有效或确定发行方。SSH **公钥**、占位符或正常引用 CI Secret 本身不等同于泄露。
 

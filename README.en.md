@@ -6,58 +6,199 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
 
 **Reading the results:** 🔴 Block means fix and rerun. 🟡 Advisory means review; the finding alone does not prevent merging. ⚠️ Invalid Scan means the scan could not finish. All three groups must succeed for `Checks / All required checks` to pass.
 
-## Code compliance
+## Pull request checks
 
-| Check | Condition | Result |
-| --- | --- | --- |
-| Commit identity | Author, committer, email, subject or body matches a [prohibited identity](policies/brand/forbidden-identities-v1.yaml) | 🔴 Block |
-| Paths and text | A changed path or added line matches a prohibited identity | 🔴 Block |
-| Root legal files | Removal, rewriting or reordering of existing `LICENSE`, `NOTICE` or `COPYING` content, including `.md` and `.txt` variants | 🔴 Block |
-| Existing headers | Removed or replaced copyright, SPDX, recognized license terms or disclaimers | 🔴 Block |
-| New SPDX declarations | Unapproved ID or compound expression outside the [admission policy](policies/base/hygon-open-source-v1.4.yaml) | 🔴 Block |
-| New HYGON source | HYGON notice without SPDX or a recognized complete license notice | 🔴 Block |
-| Platform names in paths | A `DCU` token in a new, copied or renamed destination path | 🔴 Block |
-| Platform names in text | A `DCU` token in added documentation, comments, identifiers, logs or other text outside approved exceptions | 🔴 Block |
-| New source of uncertain origin | Other incomplete copyright or license declarations | 🟡 Advisory |
-| Third-party inventory | Modification, removal or move of root `THIRD_PARTY_NOTICES.md` | 🟡 Advisory |
-| Visible output | `AMD` or `XGMI` wording requiring review in messages, errors or help | 🟡 Advisory |
-| Binary artifacts | ZIP-based `.pt`, `.tar` and `.tgz` with recognized headers. Contents are not scanned; verify provenance, licensing and contents manually | 🟡 Advisory |
+<table>
+  <thead>
+    <tr>
+      <th width="16%" align="center">Group</th>
+      <th width="20%" align="left">Check</th>
+      <th width="49%" align="left">Condition</th>
+      <th width="15%" align="center">Result</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th rowspan="12" align="center" valign="top"><strong>Code compliance</strong></th>
+      <td>Commit identity</td>
+      <td>Author, committer, email, subject or body matches a <a href="policies/brand/forbidden-identities-v1.yaml">prohibited identity</a></td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Paths and text</td>
+      <td>A changed path or added line matches a prohibited identity</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Root legal files</td>
+      <td>Removal, rewriting or reordering of existing <code>LICENSE</code>, <code>NOTICE</code> or <code>COPYING</code> content, including <code>.md</code> and <code>.txt</code> variants</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Existing headers</td>
+      <td>Removed or replaced copyright, SPDX, recognized license terms or disclaimers</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>New SPDX declarations</td>
+      <td>Unapproved ID or compound expression outside the <a href="policies/base/hygon-open-source-v1.4.yaml">admission policy</a></td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>New HYGON source</td>
+      <td>HYGON notice without SPDX or a recognized complete license notice</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Platform names in paths</td>
+      <td>A <code>DCU</code> token in a new, copied or renamed destination path</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Platform names in text</td>
+      <td>A <code>DCU</code> token in added documentation, comments, identifiers, logs or other text outside approved exceptions</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>New source of uncertain origin</td>
+      <td>Other incomplete copyright or license declarations</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>Third-party inventory</td>
+      <td>Modification, removal or move of root <code>THIRD_PARTY_NOTICES.md</code></td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>Visible output</td>
+      <td><code>AMD</code> or <code>XGMI</code> wording requiring review in messages, errors or help</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>Binary artifacts</td>
+      <td>ZIP-based <code>.pt</code>, <code>.tar</code> and <code>.tgz</code> with recognized headers. Contents are not scanned; verify provenance, licensing and contents manually</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <th rowspan="13" align="center" valign="top"><strong>Code quality</strong></th>
+      <td>Paths and symlinks</td>
+      <td>Control characters in paths, absolute symlink targets or links escaping the repository</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Oversized files</td>
+      <td>A new or copied Git blob over 50 MiB, or a file newly crossing that threshold</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Encoding</td>
+      <td>Introduced invalid UTF-8, replacement characters (<code>U+FFFD</code>) or dangerous control characters</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Python syntax</td>
+      <td>Syntax error under the gate interpreter</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>YAML / yamllint</td>
+      <td>Definite syntax errors, duplicate keys or an Actions workflow that is not a single mapping document</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Ruff</td>
+      <td><code>E9*</code>, <code>F7*</code>, <code>F823</code>, including invalid control flow or a local name referenced before assignment</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>ShellCheck</td>
+      <td>Shell script errors</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>actionlint</td>
+      <td>Workflow errors, including invalid syntax or expressions</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Large files</td>
+      <td>Over 10 MiB without triggering the 50 MiB blocker; the text limit still applies</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>Syntax review</td>
+      <td>Native checks detect pre-existing errors in a comment-only edit, or identify a Helm template requiring rendered validation</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>Ruff</td>
+      <td><code>F63*</code> and <code>F82*</code> except <code>F823</code>, including <code>F821</code> and <code>F822</code></td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>ShellCheck<br>actionlint</td>
+      <td>ShellCheck warnings and info; actionlint <code>runner-label</code> diagnostics</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <td>Workflow dependencies</td>
+      <td>An external action or reusable workflow not pinned to a full commit SHA, or a <code>docker://</code> image without a digest</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+    <tr>
+      <th rowspan="9" align="center" valign="top"><strong>Code security</strong></th>
+      <td>Mining</td>
+      <td>Known miner names or pool protocols in scripts or configuration</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Password and credential access</td>
+      <td>Detected reads of password stores, browser logins, SSH private keys, Git/cloud credentials, Kubernetes configuration or service account tokens</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Bulk disclosure</td>
+      <td>Dumps of Secrets, GitHub context or process environment</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Logs and transfers</td>
+      <td>Detected credential disclosure in logs or outbound request data</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>GitHub tokens</td>
+      <td>Hardcoded classic or fine-grained PATs, OAuth, App user/installation or refresh tokens matching complete formats</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Model service keys</td>
+      <td>Key formats shared by services including DeepSeek, or provider rules for OpenAI, Anthropic and others</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Private keys</td>
+      <td>OpenSSH, RSA, EC, DSA, PKCS#8 and other private key material, including encrypted keys</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Other dedicated credentials</td>
+      <td>Gitleaks hits on <a href="src/hygon_quality_security/scanner_parsers.py">listed rules</a>, including GitLab, npm, PyPI, cloud services and webhooks</td>
+      <td align="center">🔴&nbsp;Block</td>
+    </tr>
+    <tr>
+      <td>Generic suspected secrets</td>
+      <td>High entropy or a generic pattern without a dedicated blocking match</td>
+      <td align="center">🟡&nbsp;Advisory</td>
+    </tr>
+  </tbody>
+</table>
+
+### How to interpret the checks
 
 Source header checks cover the first **100 lines**. Approved individual SPDX IDs are `MIT`, `BSD-3-Clause`, `Apache-2.0` and `OpenMDW-1.1`. Preserve original notices. Do not add HYGON copyright indiscriminately. Exact upstream interface or file exceptions require central review and do not exempt new paths.
 
-## Code quality
-
-| Check | Condition | Result |
-| --- | --- | --- |
-| Paths and symlinks | Control characters in paths, absolute symlink targets or links escaping the repository | 🔴 Block |
-| Oversized files | A new or copied Git blob over 50 MiB, or a file newly crossing that threshold | 🔴 Block |
-| Encoding | Introduced invalid UTF-8, replacement characters (`U+FFFD`) or dangerous control characters | 🔴 Block |
-| Python syntax | Syntax error under the gate interpreter | 🔴 Block |
-| YAML / yamllint | Definite syntax errors, duplicate keys or an Actions workflow that is not a single mapping document | 🔴 Block |
-| Ruff | `E9*`, `F7*`, `F823`, including invalid control flow or a local name referenced before assignment | 🔴 Block |
-| ShellCheck | Shell script errors | 🔴 Block |
-| actionlint | Workflow errors, including invalid syntax or expressions | 🔴 Block |
-| Large files | Over 10 MiB without triggering the 50 MiB blocker; the text limit still applies | 🟡 Advisory |
-| Syntax review | Native checks detect pre-existing errors in a comment-only edit, or identify a Helm template requiring rendered validation | 🟡 Advisory |
-| Ruff | `F63*` and `F82*` except `F823`, including `F821` and `F822` | 🟡 Advisory |
-| ShellCheck / actionlint | ShellCheck warnings and info; actionlint `runner-label` diagnostics | 🟡 Advisory |
-| Workflow dependencies | An external action or reusable workflow not pinned to a full commit SHA, or a `docker://` image without a digest | 🟡 Advisory |
-
 **Separate coverage limit:** Text over 16 MiB, unknown binary formats or incomplete analysis cause ⚠️ Invalid Scan. For example, a 20 MiB text file cannot pass even though the Git size check alone is advisory.
-
-## Code security
-
-| Check | Condition | Result |
-| --- | --- | --- |
-| Mining | Known miner names or pool protocols in scripts or configuration | 🔴 Block |
-| Password and credential access | Detected reads of password stores, browser logins, SSH private keys, Git/cloud credentials, Kubernetes configuration or service account tokens | 🔴 Block |
-| Bulk disclosure | Dumps of Secrets, GitHub context or process environment | 🔴 Block |
-| Logs and transfers | Detected credential disclosure in logs or outbound request data | 🔴 Block |
-| GitHub tokens | Hardcoded classic or fine-grained PATs, OAuth, App user/installation or refresh tokens matching complete formats | 🔴 Block |
-| Model service keys | Key formats shared by services including DeepSeek, or provider rules for OpenAI, Anthropic and others | 🔴 Block |
-| Private keys | OpenSSH, RSA, EC, DSA, PKCS#8 and other private key material, including encrypted keys | 🔴 Block |
-| Other dedicated credentials | Gitleaks hits on [listed rules](src/hygon_quality_security/scanner_parsers.py), including GitLab, npm, PyPI, cloud services and webhooks | 🔴 Block |
-| Generic suspected secrets | High entropy or a generic pattern without a dedicated blocking match | 🟡 Advisory |
 
 [Static checks](src/hygon_pr_gate/pr_security.py) do not run PR code or test credentials online. Matching a format does not prove validity or identify an issuer. SSH public keys, placeholders and ordinary CI secret references are not leaks by themselves.
 
