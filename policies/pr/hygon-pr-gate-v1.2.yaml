@@ -49,12 +49,9 @@ sensitive_diff:
     terms:
       - dcu
     allowed_content_patterns:
-      - '(?:https?://)?harbor\.sourcefind\.cn:5443/dcu(?:/[A-Za-z0-9._:@/+~-]+)*'
-    allowed_identifiers: []
-    allowed_identifier_patterns: []
-    allowed_url_patterns: []
-    advisory_paths: []
-    excluded_paths: []
+      - '(?<![A-Za-z0-9_./-])(?:https?://)?harbor\.sourcefind\.cn:5443/dcu(?=/)'
+    # Reviewed exact contracts or upstream file fingerprints only.
+    upstream_exceptions: []
   hcu_runtime:
     terms:
       - amd

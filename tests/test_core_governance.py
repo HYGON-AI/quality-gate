@@ -118,6 +118,24 @@ class CoreGovernanceTests(unittest.TestCase):
         self.assertEqual(findings[0]['commit'], bad)
         self.assertIn(bad[:12], summary)
 
+    def test_legacy_device_unchanged_history_is_not_new(self):
+        self.write('old.md', 'DCU\noriginal\n')
+        self.base = self.commit()
+        self.write('old.md', 'DCU\nupdated\n')
+        self.check(scan_sensitive_diff, [])
+
+    def test_legacy_device_rename_checks_only_new_path(self):
+        self.write('old.md', 'DCU\n')
+        self.base = self.commit()
+        self.git('mv', 'old.md', 'dcu.md')
+        self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.LEGACY_DCU_PATH', 'blocker')])
+
+    def test_legacy_device_uses_git_line_numbers(self):
+        self.write('old.md', 'one\u2028two\noriginal\n')
+        self.base = self.commit()
+        self.write('old.md', 'one\u2028two\nDCU\n')
+        self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.LEGACY_DCU_CONTENT', 'blocker')], path='old.md', line=2)
+
     def test_wording_amd_output_is_advisory(self):
         self.write('src/hcu/runtime.py', 'print("AMD GPU with XGMI")\n')
         self.check(scan_sensitive_diff, [('SENSITIVE_DIFF.HCU_RUNTIME_WORDING', 'advisory')] * 2, path='src/hcu/runtime.py', line=1)

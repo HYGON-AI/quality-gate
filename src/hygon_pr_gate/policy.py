@@ -16,11 +16,6 @@ SUPPORTED_LICENSES = {"MIT", "BSD-3-Clause", "Apache-2.0", "OpenMDW-1.1"}
 SENSITIVE_LIST_FIELDS = {
     "legacy_dcu": {
         "terms",
-        "excluded_paths",
-        "advisory_paths",
-        "allowed_identifiers",
-        "allowed_identifier_patterns",
-        "allowed_url_patterns",
         "allowed_content_patterns",
     },
     "hcu_runtime": {
@@ -33,8 +28,6 @@ SENSITIVE_LIST_FIELDS = {
     },
 }
 SENSITIVE_REGEX_FIELDS = {
-    ("legacy_dcu", "allowed_identifier_patterns"),
-    ("legacy_dcu", "allowed_url_patterns"),
     ("legacy_dcu", "allowed_content_patterns"),
     ("hcu_runtime", "allowed_output_patterns"),
 }
@@ -117,6 +110,48 @@ def _validate_sensitive_diff(pr_policy: Dict[str, Any]) -> None:
                 )
 
 
+def _upstream_exceptions(legacy: Dict[str, Any], repository: str) -> Dict[str, Any]:
+    """Index reviewed exceptions for this caller. Never trust PR metadata."""
+    if set(legacy) - (SENSITIVE_LIST_FIELDS["legacy_dcu"] | {"upstream_exceptions"}):
+        raise ValueError("unsupported legacy_dcu field; use reviewed upstream_exceptions")
+    if "dcu" not in {t.lower() for t in legacy["terms"]}:
+        raise ValueError("legacy_dcu.terms must include dcu")
+    entries = legacy.get("upstream_exceptions", [])
+    if not isinstance(entries, list):
+        raise ValueError("legacy_dcu.upstream_exceptions must be a list")
+    selected = {}
+    seen = set()
+    required = {"repository", "path", "upstream", "commit"}
+    for entry in entries:
+        item = _mapping(entry, "legacy_dcu upstream exception")
+        if set(item) not in (required | {"sha256"}, required | {"identifiers"}):
+            raise ValueError("upstream exception needs repository, path, upstream, commit and either sha256 or identifiers")
+        if not all(isinstance(item[k], str) and item[k] for k in required):
+            raise ValueError("upstream exception metadata must be non-empty strings")
+        path = item["path"]
+        if (not REPOSITORY_RE.fullmatch(item["repository"])
+                or not REPOSITORY_RE.fullmatch(item["upstream"])
+                or not re.fullmatch(r"[0-9a-f]{40}", item["commit"])
+                or any(c in path for c in "*?[]\\")
+                or any(part in {"", ".", ".."} for part in path.split("/"))):
+            raise ValueError("upstream exception requires exact repositories, path and pinned commit")
+        if "sha256" in item:
+            if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
+                raise ValueError("upstream exception requires a full SHA-256 digest")
+        else:
+            names = _string_list(item, "identifiers", "upstream identifiers", required=True)
+            if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name.lower() == "dcu"
+                   for name in names):
+                raise ValueError("upstream identifiers must be exact names, not bare DCU")
+        key = (item["repository"].lower(), path)
+        if key in seen:
+            raise ValueError("duplicate upstream exception for {}".format(key))
+        seen.add(key)
+        if key[0] == repository.lower():
+            selected[path] = item
+    return selected
+
+
 def _validate_central_policy(
     pr_policy: Dict[str, Any],
     open_source: Dict[str, Any],
@@ -171,6 +206,8 @@ def load_policy(policy_root: Path, repository: str) -> Dict[str, Any]:
     _validate_central_policy(pr_policy, open_source)
 
     result = deepcopy(pr_policy)
+    legacy = result["sensitive_diff"]["legacy_dcu"]
+    result["dcu_exceptions"] = _upstream_exceptions(legacy, repository)
     result["policy_mode"] = "universal"
     result["quality_security"] = quality
     result["open_source"] = open_source
