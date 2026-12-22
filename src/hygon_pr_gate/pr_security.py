@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Static PR guard. Read Git blobs only; never invoke target scripts or read host files."""
 
+import json
 import re
+import shlex
 from pathlib import PurePosixPath
 
 from hygon_quality_security.credential_formats import credential_kinds, private_key_spans, redact_credentials
@@ -46,11 +48,13 @@ _SECRET = re.compile(
 )
 _DUMP = re.compile(
     r"\btojson\s*\(\s*(?:secrets|github)\s*\)|"
-    r"(?:^|[;|&(]|run:\s*|^\s*-\s+)\s*(?:(?:print)?env|export\s+-p)(?:\s*(?:$|[|;>&)]))|"
+    # Shell command boundaries, not f(env), std::move(env) or a C++ &env parameter.
+    r"(?:^|[;|]|&&|&(?!\s*env\s*\))|(?<![\w.)])\(|run:|^\s*-\s+)"
+    r"\s*(?:(?:print)?env|export\s+-p)\s*(?:$|[|;>&)])|"
     r"\bprintenv\s+(?:[a-z0-9]+_)*(?:token|secret|password|api_key|private_key)\b", re.I,
 )
 _OUTPUT = re.compile(
-    r"\b(?:echo|printf|print|write-host|write-output|console\.log|"
+    r"\b(?:(?:echo|printf)(?=\s|\()|print|write-host|write-output|console\.log|"
     r"(?:logger|logging)\.(?:debug|info|warning|error))\b", re.I,
 )
 _SEND = re.compile(
@@ -71,6 +75,16 @@ _SAFE_LOG = re.compile(
 )
 _ASSIGN = re.compile(r"^\s*(?:(?:export|local|const|let|var)\s+)?([A-Za-z_]\w*)\s*=(?!=)")
 _REFERENCE = re.compile(r"\b[A-Za-z_]\w*\b")
+_PROCESS = re.compile(r"\s*subprocess\.(?:Popen|run)\s*\(")
+_PROCESS_METADATA = re.compile(r"\.(?:pid|returncode)\b")
+_ENV_COPY = re.compile(r"\s*os\.environ\.copy\(\s*\)\s*$")
+_DEVICE_IDS = re.compile(r"""\[\s*(['"])(?:CUDA|HIP|ROCR|HCU)_VISIBLE_DEVICES\1\s*\]""")
+_CURL_CAPTURE = re.compile(r'^\s*"?\$\(\s*curl\s+([^;|&<>()\x60]+)\)"?\s*$')
+_JSON_SCRIPT = re.compile(
+    r"""<script\s+(?:id=(?:"[\w.-]+"|'[\w.-]+')\s+)?"""
+    r"""type=(?:"application/json"|'application/json')"""
+    r"""(?:\s+id=(?:"[\w.-]+"|'[\w.-]+'))?\s*>(.*)</script\s*>""", re.I,
+)
 _DOCS = {".md", ".mdx", ".rst", ".adoc", ".txt"}
 
 _TITLES = {
@@ -101,7 +115,58 @@ def _statements(lines):
         yield start, number, ' '.join(parts)
 
 
-def _behaviors(lines, changed):
+def _status_capture(value):
+    """Only a single curl transfer with discarded body and numeric write-out."""
+    match = _CURL_CAPTURE.fullmatch(value) if len(value) <= 16384 else None
+    if not match:
+        return False
+    try:
+        args = iter(shlex.split(match.group(1)))
+    except ValueError:
+        return False
+    output, write_out, urls = [], [], 0
+    for arg in args:
+        if arg in ('-o', '--output'):
+            output.append(next(args, None))
+        elif arg in ('-w', '--write-out'):
+            write_out.append(next(args, None))
+        elif arg in ('-X', '--request', '-H', '--header', '--retry', '--max-time', '--connect-timeout'):
+            if not next(args, None):
+                return False
+        elif arg in ('--silent', '--show-error', '--fail', '--location') or re.fullmatch('-[sSfL]+', arg):
+            continue
+        elif arg.startswith('-'):
+            return False
+        else:
+            urls += 1
+    return urls == 1 and output == ['/dev/null'] and write_out in (['%{http_code}'], ['%{response_code}'])
+
+
+def _json_data(line):
+    """A complete, standalone JSON data block, never adjacent executable code."""
+    match = _JSON_SCRIPT.fullmatch(line)
+    if not match or re.search(r'</script', match.group(1), re.I):
+        return False
+    try:
+        json.loads(match.group(1))
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def _alias_source(value, aliases):
+    for ref in _REFERENCE.finditer(value):
+        name = ref.group()
+        if name not in aliases:
+            continue
+        _, metadata = aliases[name]
+        if metadata and metadata.match(value, ref.end()):
+            continue  # Only this projection, not other arguments in the same log.
+        return name
+    return None
+
+
+def _behaviors(lines, changed, html=False):
     # Keep simple single-file aliases. Do not infer abuse from a normal
     # credential reference, an auth header or a login via stdin alone.
     aliases = {}
@@ -114,16 +179,18 @@ def _behaviors(lines, changed):
                 yield 'MINING', touched
             if _EXTRACT.search(line) or (_STORE.search(line) and _READ.search(line)):
                 yield 'CREDENTIAL_READ', touched
-            if _DUMP.search(line):
-                yield 'CREDENTIAL_DISCLOSURE', touched
-        if _SEND.search(line):
-            line = _AUTH.sub('', line)
+        if html and _json_data(line):
+            continue  # Literal credentials, mining and store reads are still checked.
+        if touched and _DUMP.search(line):
+            yield 'CREDENTIAL_DISCLOSURE', touched
         assignment = _ASSIGN.match(line)
+        if _SEND.search(line) or (assignment and _status_capture(line[assignment.end():])):
+            line = _AUTH.sub('', line)
         value = line[assignment.end():] if assignment else line
         source = _SECRET.search(value) or _ENV.search(value)
         if not source and aliases:
-            source = next((ref for ref in _REFERENCE.findall(value) if ref in aliases), None)
-        origin = touched or (aliases.get(source) if isinstance(source, str) else None)
+            source = _alias_source(value, aliases)
+        origin = touched or (aliases[source][0] if isinstance(source, str) else None)
         if source and origin:
             # Do not classify ordinary bearer authentication as data export.
             data = _SEND.search(line)
@@ -133,7 +200,12 @@ def _behaviors(lines, changed):
         if assignment:
             name = assignment.group(1)
             if source:
-                aliases[name] = origin
+                metadata = None
+                if _PROCESS.match(value):
+                    metadata = _PROCESS_METADATA
+                elif _ENV_COPY.fullmatch(value):
+                    metadata = _DEVICE_IDS
+                aliases[name] = origin, metadata
             else:
                 aliases.pop(name, None)
 
@@ -152,8 +224,10 @@ def _scan_text(path, text, changed, executable):
         if hit:
             yield 'PRIVATE_KEY', hit
         offset = start
-    if executable or text.startswith('#!') or PurePosixPath(path).suffix.lower() not in _DOCS:
-        yield from _behaviors(lines, changed)
+    suffix = PurePosixPath(path).suffix.lower()
+    script = executable or text.startswith('#!')
+    if script or suffix not in _DOCS:
+        yield from _behaviors(lines, changed, html=not script and suffix in {'.html', '.htm'})
 
 
 def scan_pr_security(repo, scope, policy):

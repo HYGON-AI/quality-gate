@@ -84,6 +84,56 @@ class SecurityTests(unittest.TestCase):
                      'value = os.environ["PATH"]\nprint(value)', 'echo "$CUDA_VISIBLE_DEVICES"'):
             self.assertFalse(kinds(line), line)
 
+    def test_http_status_is_not_the_authentication_token(self):
+        token = '$' + '{TEST_TOKEN}'
+        status = ('status="$(curl -sS -o /dev/null -w \'%{http_code}\' -X DELETE ' + '\\\n'
+                  '  -H "Authorization: Bearer ' + token + '" endpoint)"')
+        log = 'echo "HTTP ${status}"'
+        for scope in ({1}, {2}, {3}, {1, 2, 3}):
+            self.assertFalse(kinds(status + '\n' + log, 'ci.yml', scope))
+        rule = 'CREDENTIAL_DISCLOSURE'
+        for bad in (status + '\necho "' + token + '"',
+                    status.replace('endpoint', '--data ' + token + ' endpoint'),
+                    status.replace('-o /dev/null', '') + '\n' + log,
+                    status.replace('%{http_code}', '%{json}') + '\n' + log,
+                    status.replace('endpoint', 'endpoint --next another') + '\n' + log,
+                    status.replace('endpoint', 'endpoint; other') + '\n' + log,
+                    'echo curl -H "Authorization: Bearer ' + token + '"'):
+            self.assertIn(rule, kinds(bad, 'ci.yml'))
+
+    def test_env_identifiers_are_not_shell_dumps(self):
+        for stmt in ('os.environ.update(env)', 'explicit = dict(env)', 'seen.update(env)',
+                     'monkeypatch.delenv(env)', 'consume(std::move(env));',
+                     'void validate(const std::string &env) {', 'config = dict(os.environ, cmd="/bin/echo")'):
+            self.assertFalse(kinds(stmt), stmt)
+        for template in ('{}', 'run: {} | tool', 'cmd && {}', 'capture=$({})', '({})',
+                         '{} > output', 'run: print{}', '/bin/echo "$' + 'TEST_TOKEN"'):
+            cmd = template.format('env')
+            self.assertIn('CREDENTIAL_DISCLOSURE', kinds(cmd), cmd)
+
+    def test_distinguish_environment_and_process_metadata_from_payload(self):
+        setup = 'child = {}.environ.copy()\nproc = subprocess.Popen(\n    args, env=child,\n)\n'.format('os')
+        for field in ('proc.pid', 'proc.returncode', 'child["CUDA_VISIBLE_DEVICES"]'):
+            self.assertFalse(kinds(setup + 'logger.info("field=%s", ' + field + ')', 'ci.py'))
+        for field in ('child', 'child["TEST_TOKEN"]', 'child[key]', 'proc.stdout',
+                      'proc.pid, child', 'child["CUDA_VISIBLE_DEVICES"], child["TEST_TOKEN"]'):
+            for scope in ({1}, {5}):
+                self.assertIn('CREDENTIAL_DISCLOSURE', kinds(setup + 'print(' + field + ')', 'ci.py', scope))
+
+    def test_only_json_data_in_html_is_inert(self):
+        data = '<script type="application/json" id="catalog">[{"example":"seen.update(env)"}]</script>'
+        leak = 'console.log({}.env.{})'.format('process', 'TEST_TOKEN')
+        self.assertFalse(kinds(data, 'guide.html'))
+        self.assertFalse(kinds(data.replace('seen.update(env)', leak), 'guide.html'))
+        literal = data.replace('seen.update(env)', CLASSIC)
+        self.assertIn('GITHUB_TOKEN', kinds(literal, 'guide.html'))
+        for script in (data.replace('seen.update(env)', leak).replace('[{', '{'),
+                       data + '\n<script>' + leak + '</script>',
+                       data + '<script>' + leak + '</script>',
+                       data.replace('seen.update(env)', leak).replace('application/json', 'module'),
+                       data.replace('seen.update(env)', '</script><script>' + leak + '</script>')):
+            self.assertIn('CREDENTIAL_DISCLOSURE', kinds(script, 'guide.html'))
+
     def test_specific_rules_block_but_ambiguous_matches_warn(self):
         provider = ['github-pat', 'github-app-token', 'github-fine-grained-pat',
                     'github-installation-stateless', 'model-service-key', 'private-key',
