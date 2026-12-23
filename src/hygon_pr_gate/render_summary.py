@@ -56,6 +56,10 @@ def render_summary(data: Dict[str, Any], output: Path) -> None:
         "",
         "- Blockers / 阻断问题：{}".format(len(blockers)),
         "- Advisories / 提示问题：{}".format(len(advisories)),
+    ]
+    if "require_noreply_email" in data:
+        lines.append("- 隐藏邮箱检查：{}".format("已启用" if data["require_noreply_email"] else "未启用"))
+    lines.extend([
         "- 门禁版本：`{}` · 执行 SHA：`{}`".format(
             _escape(data.get('gate_version') or '未标记'),
             _escape(data.get('gate_sha') or '未知')),
@@ -75,7 +79,7 @@ def render_summary(data: Dict[str, Any], output: Path) -> None:
         "",
         "| Scanner / 扫描器 | Status / 状态 | Findings / 发现数 | Details / 说明 |",
         "| --- | --- | ---: | --- |",
-    ]
+    ])
     for item in data.get("statuses", []):
         scanner = str(item.get("scanner") or "")
         lines.append(

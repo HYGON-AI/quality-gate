@@ -6,6 +6,21 @@ HYGON Quality Gate 在 GitHub Pull Request 中检查**代码合规、代码质�
 
 **如何看结果：** 🔴 强制阻断，需修复后重跑；🟡 仅提示，需复核但不单独阻断；⚠️ 扫描无效，检查未完成，不能放行。任一组未通过，汇总检查 `Checks / All required checks` 就不会通过。
 
+## 可选：强制使用 GitHub 隐藏邮箱
+
+门禁维护方通过 PR 更新[中央策略](policies/pr/hygon-pr-gate-v1.2.yaml)中的
+`require_noreply_repositories`。按目标仓库 `OWNER/REPO` 全名匹配，忽略大小写。
+同仓和 Fork PR 均使用被调用门禁版本内的名单，不读取来源分支的配置或 Actions 变量。
+未列入的仓库保持原检查。名单缺失、为空或格式错误时扫描无效。
+引用含此策略的版本后，无需修改业务仓工作流。合规摘要显示“隐藏邮箱检查：已启用 / 未启用”。
+
+启用后，`Code compliance` 检查 PR 引入的每条提交的作者和提交者邮箱，包括同步的上游提交。
+允许 GitHub 新旧版 noreply 地址、带下划线的企业托管账号及符合该格式的机器人地址。
+域名必须完整匹配 `users.noreply.github.com`；仅提交者另允许 `noreply@github.com`。
+不按姓名、提交标题或机器人标识豁免。此检查只验证格式，不验证账号归属，不会阻止首次推送。
+从 [GitHub 邮箱设置](https://github.com/settings/emails) 复制本人的地址，运行
+`git config --local user.email "YOUR_NOREPLY_EMAIL"`。已有提交不会自动更新，切勿把上游作者改成自己。
+
 ## 门禁检查一览
 
 <table>

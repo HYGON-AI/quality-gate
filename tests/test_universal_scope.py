@@ -70,6 +70,21 @@ class UniversalScopeTests(unittest.TestCase):
                 self.assertEqual([(f['rule_id'], f['level']) for f in findings],
                                  [('SENSITIVE_DIFF.LEGACY_DCU_PATH', 'blocker')])
 
+    def test_noreply_policy_rejects_missing_or_invalid_repository_lists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'policies'
+            shutil.copytree(ROOT / 'policies', root)
+            path = root / 'pr' / 'hygon-pr-gate-v1.2.yaml'
+            policy = yaml.safe_load(path.read_text(encoding='utf-8'))
+            policy.pop('require_noreply_repositories')
+            for invalid in (None, [], True, ['Moe'], ['HYGON-AI/*']):
+                with self.subTest(invalid=invalid):
+                    if invalid is not None:
+                        policy['require_noreply_repositories'] = invalid
+                    path.write_text(yaml.safe_dump(policy), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'require_noreply_repositories'):
+                        load_policy(root, 'different/project')
+
     def exception_policy(self, **fields):
         entry = dict(repository='different/project', path='vendor/api.h',
                      upstream='example/sdk', commit='a' * 40)

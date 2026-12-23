@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from hygon_pr_gate.audit_pr import build_parser, run_gate
 from hygon_pr_gate.git_scope import collect_scope
 from hygon_pr_gate.native_checks import scan_identity, scan_compliance
 from hygon_pr_gate.policy import load_policy
@@ -147,6 +149,77 @@ class CoreGovernanceTests(unittest.TestCase):
     def test_identity_added_content_blocks_at_exact_line(self):
         self.write('src/identity.py', HEADER + SPDX + 'VALUE = "' + FORBIDDEN + '"\n')
         self.check(scan_identity, [('IDENTITY.FORBIDDEN_CONTENT', 'blocker')], path='src/identity.py', line=3)
+
+    def test_noreply_switch_checks_entire_pr_without_printing_email(self):
+        valid = '123+fixture@users.noreply.github.com'
+        first = self.commit(author_email='private@example.invalid', committer_email='noreply@github.com')
+        second = self.commit(author_email=valid, committer_email='other@example.invalid')
+        head = self.commit(author_email='legacy@users.noreply.github.com', committer_email=valid)
+        output = self.repo / 'summary.md'
+        args = build_parser().parse_args([
+            '--repo', str(self.repo), '--repository', 'test/repo', '--base', self.base,
+            '--head', head, '--policy-root', str(ROOT / 'policies'), '--summary', str(output),
+            '--checks', 'identity,compliance,sensitive-diff',
+        ])
+        for repository, expected in [
+            ('test/aiter-das', 0), ('HYGON-AI/Moe-extra', 0), ('HYGON-AI/quality-gate', 0),
+            ('hygon-ai/AITER-DAS', 2), ('HYGON-AI/composable_kernel-das', 2),
+            ('HYGON-AI/HipKittens-das', 2), ('HYGON-AI/Moe', 2),
+        ]:
+            args.repository = repository
+            env = dict(os.environ, REQUIRE_NOREPLY_EMAIL='false' if expected else 'true')
+            with self.subTest(repository=repository), patch('hygon_pr_gate.audit_pr.os.environ', env):
+                self.assertEqual(run_gate(args)[1], expected)
+                status = '已启用' if expected else '未启用'
+                self.assertIn('隐藏邮箱检查：' + status, output.read_text(encoding='utf-8'))
+        summary = output.read_text(encoding='utf-8')
+        for value in [first[:12], second[:12], '作者邮箱', '提交者邮箱', 'Blockers / 阻断问题：2']:
+            self.assertIn(value, summary)
+        self.assertNotIn('@example.invalid', summary)
+
+    def test_noreply_managed_user_in_both_roles(self):
+        self.policy['require_noreply_email'] = True
+        managed = '123+mona-cat_octo@users.noreply.github.com'
+        head = self.commit(author_email=managed, committer_email=managed)
+        self.check(scan_identity, [], head=head)
+
+    def test_noreply_rejects_malformed_addresses_and_lookalike_domains(self):
+        self.policy['require_noreply_email'] = True
+        for value in ('@users.noreply.github.com', '123+@users.noreply.github.com',
+                      'dev..team@users.noreply.github.com', '123+dev.@users.noreply.github.com',
+                      '.dev@users.noreply.github.com', '123+.dev@users.noreply.github.com',
+                      'name@other.invalid@users.noreply.github.com',
+                      'name team@users.noreply.github.com', 'name@sub.users.noreply.github.com',
+                      '123+mona-cat_octo@users.noreply.github.com.invalid'):
+            with self.subTest(email=value):
+                scope = {'changes': [], 'commits': [
+                    dict(commit=self.base, author_email=value, committer_email=value)
+                ]}
+                findings, _ = scan_identity(self.repo, scope, self.policy)
+                self.assertEqual([item['rule_id'] for item in findings],
+                                 ['IDENTITY.NOREPLY_REQUIRED_AUTHOR_EMAIL',
+                                  'IDENTITY.NOREPLY_REQUIRED_COMMITTER_EMAIL'])
+
+    def test_noreply_system_and_bot_addresses(self):
+        self.policy['require_noreply_email'] = True
+        bot = '41898282+github-actions[bot]@users.noreply.github.com'
+        self.commit(author_email=bot, committer_email=bot)
+        head = self.commit(author_email='dev-name@users.noreply.github.com',
+                           committer_email='noreply@github.com')
+        self.check(scan_identity, [], head=head)
+
+    def test_noreply_no_exemption_by_name_or_domain_prefix(self):
+        self.policy['require_noreply_email'] = True
+        head = self.commit(author_name='github-actions[bot]', author_email='noreply@github.com',
+                           committer_email='123+fixture@users.noreply.github.com.invalid')
+        self.check(scan_identity, [('IDENTITY.NOREPLY_REQUIRED_AUTHOR_EMAIL', 'blocker'),
+                                   ('IDENTITY.NOREPLY_REQUIRED_COMMITTER_EMAIL', 'blocker')], head=head)
+
+    def test_noreply_preserves_forbidden_identity_rule(self):
+        self.policy['require_noreply_email'] = True
+        head = self.commit(author_email=FORBIDDEN + '@users.noreply.github.com',
+                           committer_email='dev@users.noreply.github.com')
+        self.check(scan_identity, [('IDENTITY.FORBIDDEN_COMMIT_AUTHOR_EMAIL', 'blocker')], head=head)
 
     def test_identity_unchanged_historical_content_allowed(self):
         self.write('src/identity.py', 'VALUE = "' + FORBIDDEN + '"\nOTHER = 1\n')

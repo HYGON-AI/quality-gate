@@ -9,6 +9,13 @@ report_language: zh-CN
 open_source_policy: hygon-open-source-v1.4
 quality_security_policy: hygon-quality-security-v1.1
 
+# Exact target repositories, independent of the PR source and Actions variables.
+require_noreply_repositories:
+  - HYGON-AI/aiter-das
+  - HYGON-AI/composable_kernel-das
+  - HYGON-AI/HipKittens-das
+  - HYGON-AI/Moe
+
 scope:
   files: merge-base-to-head
   commits: base-exclusive-head-inclusive

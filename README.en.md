@@ -6,6 +6,24 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
 
 **Reading the results:** 🔴 Block means fix and rerun. 🟡 Advisory means review; the finding alone does not prevent merging. ⚠️ Invalid Scan means the scan could not finish. All three groups must succeed for `Checks / All required checks` to pass.
 
+## Optional: require GitHub noreply email addresses
+
+Gate maintainers update `require_noreply_repositories` in the
+[central policy](policies/pr/hygon-pr-gate-v1.2.yaml) by reviewed PR. Both fork and
+same-repository PRs match the full target `OWNER/REPO` case-insensitively against
+the called gate revision, not the source branch or Actions variables. Unlisted
+repositories keep existing checks. Missing, empty or malformed lists invalidate the scan.
+No caller YAML changes are needed when using a version with this policy. The compliance
+summary shows whether the check was enabled.
+
+Code compliance checks both email fields on every incoming commit, including upstream
+syncs. GitHub ID-based, legacy, managed-user and bot addresses must match the exact
+`users.noreply.github.com` domain. Underscores in logins are allowed. Only the committer
+may also use `noreply@github.com`. This validates format, not ownership, and cannot
+prevent disclosure on the initial push. Copy your address from [GitHub settings](https://github.com/settings/emails)
+and run `git config --local user.email "YOUR_NOREPLY_EMAIL"`. Existing commits are
+unchanged. Do not replace upstream authors with yourself.
+
 ## Pull request checks
 
 <table>

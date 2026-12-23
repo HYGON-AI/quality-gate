@@ -211,6 +211,8 @@ def run_gate(args: argparse.Namespace) -> Tuple[Path, int]:
             started = time.monotonic()
             print('[gate] native={} started'.format(name), flush=True)
             current, status = scanner(repo, scope, policy)
+            if name == "identity":
+                data["require_noreply_email"] = policy["require_noreply_email"]
             print('[gate] native={} state={} elapsed={:.2f}s'.format(name, status['state'], time.monotonic() - started), flush=True)
             data["findings"].extend(current)
             data["statuses"].append(status)
