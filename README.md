@@ -10,10 +10,13 @@ HYGON Quality Gate 在 GitHub Pull Request 中检查**代码合规、代码质�
 
 在**业务仓库**的 Settings → Secrets and variables → Actions → Variables 新建仓库变量
 `REQUIRE_NOREPLY_EMAIL=true`。引用支持此功能的门禁版本后，无需修改调用方 YAML。
+门禁读取调用方的 [Actions 变量](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence)。
 未设置、空值或 `false` 保持原有检查；其他非布尔值会导致合规扫描无效。
+如果组织已对该仓库开放同名变量，仓库会继承它；可在仓库显式设置 `false` 覆盖组织的 `true`。
 
 启用后，`Code compliance` 检查 PR 引入的每条提交的作者和提交者邮箱，包括同步的上游提交。
-允许 GitHub 新旧版 noreply 地址和符合该格式的机器人地址；仅提交者另允许 `noreply@github.com`。
+允许 GitHub 新旧版 noreply 地址、带下划线的企业托管账号及符合该格式的机器人地址。
+域名必须完整匹配 `users.noreply.github.com`；仅提交者另允许 `noreply@github.com`。
 不按姓名、提交标题或机器人标识豁免。此检查只验证格式，不验证账号归属，不会阻止首次推送。
 从 [GitHub 邮箱设置](https://github.com/settings/emails) 复制本人的地址，运行
 `git config --local user.email "YOUR_NOREPLY_EMAIL"`。已有提交不会自动更新，切勿把上游作者改成自己。

@@ -11,10 +11,13 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
 Set the **calling repository's** Actions variable `REQUIRE_NOREPLY_EMAIL=true` under
 Settings → Secrets and variables → Actions → Variables. No caller YAML change is needed
 when using a gate version with this feature. Unset, empty or `false` preserves existing
-checks. An invalid boolean makes the compliance scan invalid.
+checks. An invalid boolean makes the compliance scan invalid. A repository can inherit
+an organization variable of the same name; set it to `false` in the caller repository
+to override an inherited `true`.
 
 Code compliance checks both email fields on every incoming commit, including upstream
-syncs. GitHub ID-based, legacy and bot noreply addresses are accepted. Only the committer
+syncs. GitHub ID-based, legacy, managed-user and bot addresses must match the exact
+`users.noreply.github.com` domain. Underscores in logins are allowed. Only the committer
 may also use `noreply@github.com`. This validates format, not ownership, and cannot
 prevent disclosure on the initial push. Copy your address from [GitHub settings](https://github.com/settings/emails)
 and run `git config --local user.email "YOUR_NOREPLY_EMAIL"`. Existing commits are

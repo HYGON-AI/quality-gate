@@ -31,9 +31,9 @@ SPDX_RE = re.compile(
 )
 USES_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*['\"]?([^\s'\"]+)", re.IGNORECASE)
 PINNED_USES_RE = re.compile(r"^[^@\s]+@[0-9a-fA-F]{40}$")
-# ID-based and legacy GitHub addresses, including GitHub App bot logins.
+# Check the noreply address, not GitHub's evolving username rules (e.g. EMU suffixes).
 NOREPLY_EMAIL = re.compile(
-    r"(?:[1-9][0-9]*\+)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\[bot\])?@users\.noreply\.github\.com",
+    r"(?:[1-9][0-9]*\+)?[a-z0-9][a-z0-9._-]*(?:\[bot\])?@users\.noreply\.github\.com",
     re.ASCII | re.IGNORECASE,
 )
 TEXT_EXTENSIONS = {
