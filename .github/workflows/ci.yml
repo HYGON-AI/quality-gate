@@ -22,3 +22,5 @@ jobs:
     name: Checks
     if: github.event.pull_request.user.login == 'dddddddxl' && github.event.pull_request.head.repo.owner.login == 'dddddddxl' || github.event.pull_request.user.login == 'dddddddxl' && github.event.pull_request.head.repo.full_name == 'HYGON-AI/quality-gate'
     uses: HYGON-AI/quality-gate/.github/workflows/pr-quality-gate.yml@4355ad008f69c73006ffb360b92281da91eedadb
+    with:
+      runner_labels: '["ubuntu-24.04"]'
