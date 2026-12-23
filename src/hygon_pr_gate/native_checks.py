@@ -31,6 +31,11 @@ SPDX_RE = re.compile(
 )
 USES_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*['\"]?([^\s'\"]+)", re.IGNORECASE)
 PINNED_USES_RE = re.compile(r"^[^@\s]+@[0-9a-fA-F]{40}$")
+# ID-based and legacy GitHub addresses, including GitHub App bot logins.
+NOREPLY_EMAIL = re.compile(
+    r"(?:[1-9][0-9]*\+)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\[bot\])?@users\.noreply\.github\.com",
+    re.ASCII | re.IGNORECASE,
+)
 TEXT_EXTENSIONS = {
     ".bzl", ".c", ".cc", ".cmake", ".cpp", ".cu", ".cuh", ".cxx",
     ".go", ".h", ".hh", ".hip", ".hpp", ".hxx", ".ini", ".java",
@@ -151,9 +156,28 @@ def scan_identity(
         "subject": "Commit 标题",
         "body": "Commit 正文",
     }
+    require_noreply = policy.get("require_noreply_email", False)
     for commit in scope["commits"]:
         for key, title in commit_fields.items():
-            matched = expression.search(str(commit.get(key) or ""))
+            value = str(commit.get(key) or "")
+            if require_noreply and key in ("author_email", "committer_email"):
+                # GitHub web commits use a system committer. Still check the author.
+                system_committer = key == "committer_email" and value.lower() == "noreply@github.com"
+                if not system_committer and not NOREPLY_EMAIL.fullmatch(value):
+                    findings.append(
+                        finding(
+                            "IDENTITY.NOREPLY_REQUIRED_{}".format(key.upper()),
+                            "identity",
+                            "Git commit {}".format(commit["commit"][:12]),
+                            "{}未使用 GitHub 隐藏邮箱".format(title),
+                            "此仓库要求 PR 新引入的提交使用 GitHub noreply 邮箱。",
+                            "从 https://github.com/settings/emails 复制本人的 noreply 地址，"
+                            "配置 git config --local user.email 后修正已有提交，保留原作者归属。",
+                            level="blocker",
+                            commit=commit["commit"],
+                        )
+                    )
+            matched = expression.search(value)
             if not matched:
                 continue
             findings.append(
@@ -168,7 +192,10 @@ def scan_identity(
                     commit=commit["commit"],
                 )
             )
-    return findings, _status("identity", "变更路径、文件内容和 PR 引入的全部 Commit 元数据", findings)
+    detail = "变更路径、文件内容和 PR 引入的全部 Commit 元数据"
+    if require_noreply:
+        detail += "（已强制检查 GitHub noreply 邮箱）"
+    return findings, _status("identity", detail, findings)
 
 
 def scan_git_and_encoding(

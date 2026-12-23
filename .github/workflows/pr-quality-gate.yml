@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  QUALITY_GATE_VERSION: v2.0.17
+  QUALITY_GATE_VERSION: v2.0.18
 
 jobs:
   incremental_check:
@@ -77,6 +77,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TARGET_REPOSITORY: ${{ github.repository }}
+          REQUIRE_NOREPLY_EMAIL: ${{ vars.REQUIRE_NOREPLY_EMAIL }}
           CHECK_NAME: ${{ matrix.check_id }}
           CHECK_DISPLAY_NAME: ${{ matrix.display_name }}
           CHECK_SCANNERS: ${{ matrix.scanners }}

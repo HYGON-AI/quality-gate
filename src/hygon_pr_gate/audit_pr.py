@@ -201,6 +201,11 @@ def run_gate(args: argparse.Namespace) -> Tuple[Path, int]:
         data["display_name"] = display_name
         data["display_name_zh"] = display_name_zh
         policy = load_policy(policy_root, args.repository)
+        if "identity" in selected:
+            setting = os.environ.get("REQUIRE_NOREPLY_EMAIL", "").strip().lower()
+            if setting not in ("", "false", "true"):
+                raise ValueError("REQUIRE_NOREPLY_EMAIL must be true, false or unset")
+            policy["require_noreply_email"] = setting == "true"
         print('[gate] collecting Git scope', flush=True)
         scope = collect_scope(repo, args.base.lower(), args.head.lower())
         data["scope"] = scope

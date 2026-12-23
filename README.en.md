@@ -6,6 +6,20 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
 
 **Reading the results:** 🔴 Block means fix and rerun. 🟡 Advisory means review; the finding alone does not prevent merging. ⚠️ Invalid Scan means the scan could not finish. All three groups must succeed for `Checks / All required checks` to pass.
 
+## Optional: require GitHub noreply email addresses
+
+Set the **calling repository's** Actions variable `REQUIRE_NOREPLY_EMAIL=true` under
+Settings → Secrets and variables → Actions → Variables. No caller YAML change is needed
+when using a gate version with this feature. Unset, empty or `false` preserves existing
+checks. An invalid boolean makes the compliance scan invalid.
+
+Code compliance checks both email fields on every incoming commit, including upstream
+syncs. GitHub ID-based, legacy and bot noreply addresses are accepted. Only the committer
+may also use `noreply@github.com`. This validates format, not ownership, and cannot
+prevent disclosure on the initial push. Copy your address from [GitHub settings](https://github.com/settings/emails)
+and run `git config --local user.email "YOUR_NOREPLY_EMAIL"`. Existing commits are
+unchanged. Do not replace upstream authors with yourself.
+
 ## Pull request checks
 
 <table>

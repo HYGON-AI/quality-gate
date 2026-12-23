@@ -89,7 +89,9 @@ class StreamlinedGateTests(unittest.TestCase):
         self.assertEqual([item['display_name'] for item in matrix], ['Code compliance', 'Code quality', 'Code security'])
         self.assertEqual([item['check_id'] for item in matrix], ['governance-compliance-check', 'repository-integrity-quality-check', 'security-check'])
         self.assertEqual(jobs['hygon-pr-gate-result-check']['name'], 'All required checks')
-        self.assertEqual(workflow['env']['QUALITY_GATE_VERSION'], 'v2.0.17')
+        self.assertEqual(workflow['env']['QUALITY_GATE_VERSION'], 'v2.0.18')
+        scan = next(step for step in jobs['incremental_check']['steps'] if step.get('id') == 'scan')
+        self.assertEqual(scan['env']['REQUIRE_NOREPLY_EMAIL'], '${{ vars.REQUIRE_NOREPLY_EMAIL }}')
 
 
 if __name__ == '__main__':
