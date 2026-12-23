@@ -91,7 +91,10 @@ class StreamlinedGateTests(unittest.TestCase):
         self.assertEqual(jobs['hygon-pr-gate-result-check']['name'], 'All required checks')
         self.assertEqual(workflow['env']['QUALITY_GATE_VERSION'], 'v2.0.18')
         scan = next(step for step in jobs['incremental_check']['steps'] if step.get('id') == 'scan')
-        self.assertEqual(scan['env']['REQUIRE_NOREPLY_EMAIL'], '${{ vars.REQUIRE_NOREPLY_EMAIL }}')
+        self.assertNotIn('REQUIRE_NOREPLY_EMAIL', scan['env'])
+        self.assertEqual(scan['env']['TARGET_REPOSITORY'], '${{ github.repository }}')
+        self.assertIn('--repository "$TARGET_REPOSITORY"', scan['run'])
+        self.assertIn('--policy-root "$QUALITY_GATE_ROOT/policies"', scan['run'])
 
 
 if __name__ == '__main__':

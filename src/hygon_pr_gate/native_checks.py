@@ -33,7 +33,7 @@ USES_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*['\"]?([^\s'\"]+)", re.IGNORECASE
 PINNED_USES_RE = re.compile(r"^[^@\s]+@[0-9a-fA-F]{40}$")
 # Check the noreply address, not GitHub's evolving username rules (e.g. EMU suffixes).
 NOREPLY_EMAIL = re.compile(
-    r"(?:[1-9][0-9]*\+)?[a-z0-9][a-z0-9._-]*(?:\[bot\])?@users\.noreply\.github\.com",
+    r"(?:[1-9][0-9]*\+)?[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*(?:\[bot\])?@users\.noreply\.github\.com",
     re.ASCII | re.IGNORECASE,
 )
 TEXT_EXTENSIONS = {
@@ -193,8 +193,6 @@ def scan_identity(
                 )
             )
     detail = "变更路径、文件内容和 PR 引入的全部 Commit 元数据"
-    if require_noreply:
-        detail += "（已强制检查 GitHub noreply 邮箱）"
     return findings, _status("identity", detail, findings)
 
 

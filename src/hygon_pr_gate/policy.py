@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Load the universal, repository-independent incremental PR policy."""
+"""Load the centrally reviewed incremental PR policy for the caller."""
 
 import re
 from copy import deepcopy
@@ -206,6 +206,12 @@ def load_policy(policy_root: Path, repository: str) -> Dict[str, Any]:
     _validate_central_policy(pr_policy, open_source)
 
     result = deepcopy(pr_policy)
+    repositories = _string_list(
+        result, "require_noreply_repositories", "require_noreply_repositories", required=True
+    )
+    if any(not REPOSITORY_RE.fullmatch(item) for item in repositories):
+        raise ValueError("require_noreply_repositories must use OWNER/REPOSITORY format")
+    result["require_noreply_email"] = repository.lower() in {item.lower() for item in repositories}
     legacy = result["sensitive_diff"]["legacy_dcu"]
     result["dcu_exceptions"] = _upstream_exceptions(legacy, repository)
     result["policy_mode"] = "universal"

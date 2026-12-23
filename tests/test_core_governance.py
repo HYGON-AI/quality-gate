@@ -161,16 +161,17 @@ class CoreGovernanceTests(unittest.TestCase):
             '--head', head, '--policy-root', str(ROOT / 'policies'), '--summary', str(output),
             '--checks', 'identity,compliance,sensitive-diff',
         ])
-        for setting, expected in [(None, 0), ('', 0), ('false', 0), ('invalid', 1), (' TRUE ', 2)]:
-            env = dict(os.environ)
-            if setting is None:
-                env.pop('REQUIRE_NOREPLY_EMAIL', None)
-            else:
-                env['REQUIRE_NOREPLY_EMAIL'] = setting
-            with self.subTest(setting=setting), patch('hygon_pr_gate.audit_pr.os.environ', env):
+        for repository, expected in [
+            ('test/aiter-das', 0), ('HYGON-AI/Moe-extra', 0), ('HYGON-AI/quality-gate', 0),
+            ('hygon-ai/AITER-DAS', 2), ('HYGON-AI/composable_kernel-das', 2),
+            ('HYGON-AI/HipKittens-das', 2), ('HYGON-AI/Moe', 2),
+        ]:
+            args.repository = repository
+            env = dict(os.environ, REQUIRE_NOREPLY_EMAIL='false' if expected else 'true')
+            with self.subTest(repository=repository), patch('hygon_pr_gate.audit_pr.os.environ', env):
                 self.assertEqual(run_gate(args)[1], expected)
-                if expected == 0:
-                    self.assertNotIn('noreply', output.read_text(encoding='utf-8').lower())
+                status = '已启用' if expected else '未启用'
+                self.assertIn('隐藏邮箱检查：' + status, output.read_text(encoding='utf-8'))
         summary = output.read_text(encoding='utf-8')
         for value in [first[:12], second[:12], '作者邮箱', '提交者邮箱', 'Blockers / 阻断问题：2']:
             self.assertIn(value, summary)
@@ -185,6 +186,8 @@ class CoreGovernanceTests(unittest.TestCase):
     def test_noreply_rejects_malformed_addresses_and_lookalike_domains(self):
         self.policy['require_noreply_email'] = True
         for value in ('@users.noreply.github.com', '123+@users.noreply.github.com',
+                      'dev..team@users.noreply.github.com', '123+dev.@users.noreply.github.com',
+                      '.dev@users.noreply.github.com', '123+.dev@users.noreply.github.com',
                       'name@other.invalid@users.noreply.github.com',
                       'name team@users.noreply.github.com', 'name@sub.users.noreply.github.com',
                       '123+mona-cat_octo@users.noreply.github.com.invalid'):

@@ -8,12 +8,13 @@ The gate checks the commits, files and lines introduced by a GitHub pull request
 
 ## Optional: require GitHub noreply email addresses
 
-Set the **calling repository's** Actions variable `REQUIRE_NOREPLY_EMAIL=true` under
-Settings → Secrets and variables → Actions → Variables. No caller YAML change is needed
-when using a gate version with this feature. Unset, empty or `false` preserves existing
-checks. An invalid boolean makes the compliance scan invalid. A repository can inherit
-an organization variable of the same name; set it to `false` in the caller repository
-to override an inherited `true`.
+Gate maintainers update `require_noreply_repositories` in the
+[central policy](policies/pr/hygon-pr-gate-v1.2.yaml) by reviewed PR. Both fork and
+same-repository PRs match the full target `OWNER/REPO` case-insensitively against
+the called gate revision, not the source branch or Actions variables. Unlisted
+repositories keep existing checks. Missing, empty or malformed lists invalidate the scan.
+No caller YAML changes are needed when using a version with this policy. The compliance
+summary shows whether the check was enabled.
 
 Code compliance checks both email fields on every incoming commit, including upstream
 syncs. GitHub ID-based, legacy, managed-user and bot addresses must match the exact
