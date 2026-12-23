@@ -15,6 +15,7 @@ require_noreply_repositories:
   - HYGON-AI/composable_kernel-das
   - HYGON-AI/HipKittens-das
   - HYGON-AI/Moe
+  - HYGON-AI/quality-gate
 
 scope:
   files: merge-base-to-head
