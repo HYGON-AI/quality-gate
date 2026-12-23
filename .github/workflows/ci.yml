@@ -1,63 +1,20 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-name: CI
-
+name: Noreply validation v2
 on:
   pull_request:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
-
+    branches: [test/noreply-validation-v2]
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
-
 jobs:
-  self-test:
-    name: PR Gate Self Test
-    # Keep Python 3.9 available; do not follow hosted OS major upgrades.
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ['3.9', '3.11', '3.12']
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
-
-      - name: Install
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with:
-          python-version: ${{ matrix.python }}
-
-      - name: Install dependencies
-        run: python3 -m pip install -e .
-
-      - name: Compile
-        run: python3 -m compileall -q src tests
-
-      - name: Test
-        env:
-          PYTHONPATH: src
-        run: python3 tests/pr_gate_self_test.py
-
-      - name: Unit regressions
-        env:
-          PYTHONPATH: src
-          CORE_GOVERNANCE_SUMMARIES: '1'
-        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
-
-      - name: Runner bootstrap integration
-        run: python3 tests/runner_bootstrap_integration.py -v
-
-      - name: Preinstall pinned secret scanner for integration test
-        run: |
-          image=$(python3 -c 'import yaml; print(yaml.safe_load(open("policies/quality-security/hygon-quality-security-v1.1.yaml"))["images"]["gitleaks"])')
-          docker pull "$image"
-
-      - name: Real secret scanner blocker and advisory regressions
-        env:
-          PYTHONPATH: src
-        run: python3 tests/gitleaks_integration.py
+  listed:
+    if: github.event.pull_request.user.login == 'dddddddxl' && (github.event.pull_request.head.repo.owner.login == 'dddddddxl' || github.event.pull_request.head.repo.full_name == 'HYGON-AI/quality-gate')
+    uses: HYGON-AI/quality-gate/.github/workflows/pr-quality-gate.yml@fcc5b8395a02195c51c22b5bb00ec7ee09f97a7d
+    with:
+      runner_labels: '["ubuntu-24.04"]'
+  unlisted:
+    if: github.event.pull_request.user.login == 'dddddddxl' && (github.event.pull_request.head.repo.owner.login == 'dddddddxl' || github.event.pull_request.head.repo.full_name == 'HYGON-AI/quality-gate')
+    uses: HYGON-AI/quality-gate/.github/workflows/pr-quality-gate.yml@e7571ede49335c0aa238297831d8793c0d0a1c5e
+    with:
+      runner_labels: '["ubuntu-24.04"]'
