@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Static PR guard. Read Git blobs only; never invoke target scripts or read host files."""
 
+import ast
 import json
 import re
 import shlex
@@ -166,7 +167,62 @@ def _alias_source(value, aliases):
     return None
 
 
-def _behaviors(lines, changed, html=False):
+def _metadata_probe(value):
+    """Prove that the child prints a literal or module metadata, not its env."""
+    if len(value) > 4096 or '-c' not in value or _SECRET.search(value):
+        return False
+    try:
+        call = ast.parse(value.strip(), mode='eval').body
+        if not isinstance(call, ast.Call) or not call.args:
+            return False
+        name = ast.unparse(call.func)
+        wrapper = name in {'_run', 'run', 'run_command'}
+        if not wrapper and name not in {
+            'subprocess.run', 'subprocess.Popen', 'subprocess.check_output',
+            'subprocess.check_call', 'subprocess.call',
+        }:
+            return False
+        # Local wrappers may take (argv, env); subprocess itself uses a keyword.
+        env_args = list(call.args[1:]) if wrapper else []
+        if not wrapper and len(call.args) != 1:
+            return False
+        for kw in call.keywords:
+            if kw.arg == 'env':
+                env_args.append(kw.value)
+            elif kw.arg not in {'check', 'text', 'timeout', 'capture_output'} or not isinstance(kw.value, ast.Constant):
+                return False
+        if len(env_args) != 1 or not (isinstance(env_args[0], ast.Name) or
+                                      ast.unparse(env_args[0]) in {'os.environ', 'os.environ.copy()'}):
+            return False
+        argv = call.args[0]
+        if not isinstance(argv, (ast.List, ast.Tuple)) or len(argv.elts) != 3:
+            return False
+        exe, flag, script = argv.elts
+        if ast.unparse(exe) not in {'sys.executable', "'python'", "'python3'"}:
+            return False
+        if not isinstance(flag, ast.Constant) or flag.value != '-c':
+            return False
+        if not isinstance(script, ast.Constant) or not isinstance(script.value, str):
+            return False
+        statements = ast.parse(script.value).body
+        if not statements or not isinstance(statements[-1], ast.Expr):
+            return False
+        output = statements[-1].value
+        if not (isinstance(output, ast.Call) and isinstance(output.func, ast.Name)
+                and output.func.id == 'print' and len(output.args) == 1 and not output.keywords):
+            return False
+        arg = output.args[0]
+        if len(statements) == 1:
+            return isinstance(arg, ast.Constant)
+        return (len(statements) == 2 and isinstance(statements[0], ast.Import)
+                and len(statements[0].names) == 1 and not statements[0].names[0].asname
+                and isinstance(arg, ast.Attribute) and arg.attr in {'__file__', '__version__', 'version'}
+                and ast.unparse(arg.value) == statements[0].names[0].name)
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+
+
+def _behaviors(lines, changed, html=False, python=False):
     # Keep simple single-file aliases. Do not infer abuse from a normal
     # credential reference, an auth header or a login via stdin alone.
     aliases = {}
@@ -195,7 +251,9 @@ def _behaviors(lines, changed, html=False):
             # Do not classify ordinary bearer authentication as data export.
             data = _SEND.search(line)
             log = _OUTPUT.search(line)
-            if (log and not _SAFE_LOG.fullmatch(line)) or data:
+            # Keep the alias on the result: a later output of stdout still matters.
+            if data or (log and not _SAFE_LOG.fullmatch(line)
+                        and not (python and _metadata_probe(value))):
                 yield 'CREDENTIAL_DISCLOSURE', origin
         if assignment:
             name = assignment.group(1)
@@ -227,7 +285,8 @@ def _scan_text(path, text, changed, executable):
     suffix = PurePosixPath(path).suffix.lower()
     script = executable or text.startswith('#!')
     if script or suffix not in _DOCS:
-        yield from _behaviors(lines, changed, html=not script and suffix in {'.html', '.htm'})
+        yield from _behaviors(lines, changed, html=not script and suffix in {'.html', '.htm'},
+                              python=suffix in {'.py', '.pyw'})
 
 
 def scan_pr_security(repo, scope, policy):
