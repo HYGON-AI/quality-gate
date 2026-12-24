@@ -152,6 +152,33 @@ def _upstream_exceptions(legacy: Dict[str, Any], repository: str) -> Dict[str, A
     return selected
 
 
+def _reviewed_binary_samples(entries: Any, repository: str) -> Dict[str, str]:
+    """Validate all entries, then expose only this target's exact Git paths."""
+    if not isinstance(entries, list):
+        raise ValueError("reviewed_binary_samples must be a list")
+    selected = {}
+    seen = set()
+    for entry in entries:
+        item = _mapping(entry, "reviewed binary sample")
+        if set(item) != {"repository", "path", "sha256"} or not all(
+            isinstance(value, str) and value.strip() for value in item.values()
+        ):
+            raise ValueError("reviewed binary sample requires repository, path and sha256")
+        target, path = item["repository"].lower(), item["path"]
+        if (not REPOSITORY_RE.fullmatch(target)
+                or any(part in {".", ".."} for part in target.split("/"))
+                or any(part in {"", ".", ".."} for part in path.split("/"))
+                or any(c in path for c in "*?[]\\:") or not path.isprintable()
+                or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])):
+            raise ValueError("binary sample requires an exact target, relative Git path and full SHA-256")
+        if (target, path) in seen:
+            raise ValueError("duplicate reviewed binary sample")
+        seen.add((target, path))
+        if target == repository.lower():
+            selected[path] = item["sha256"]
+    return selected
+
+
 def _validate_central_policy(
     pr_policy: Dict[str, Any],
     open_source: Dict[str, Any],
@@ -214,6 +241,9 @@ def load_policy(policy_root: Path, repository: str) -> Dict[str, Any]:
     result["require_noreply_email"] = repository.lower() in {item.lower() for item in repositories}
     legacy = result["sensitive_diff"]["legacy_dcu"]
     result["dcu_exceptions"] = _upstream_exceptions(legacy, repository)
+    result["binary_sample_digests"] = _reviewed_binary_samples(
+        pr_policy.get("reviewed_binary_samples", []), repository
+    )
     result["policy_mode"] = "universal"
     result["quality_security"] = quality
     result["open_source"] = open_source

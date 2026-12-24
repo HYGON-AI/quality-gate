@@ -200,6 +200,7 @@ class SecurityTests(unittest.TestCase):
                 with patch('hygon_pr_gate.audit_pr.collect_scope', return_value=scope), \
                         patch('hygon_pr_gate.pr_security.mode', return_value='100644'), \
                         patch('hygon_pr_gate.pr_security.read_blob', return_value=data), \
+                        patch('hygon_pr_gate.pr_security.blob_size', return_value=None), \
                         patch('hygon_pr_gate.pr_security.read_blob_prefix', return_value=b''), \
                         patch('hygon_pr_gate.audit_pr.LocalDockerExecutor') as executor, \
                         redirect_stdout(io.StringIO()) as output:

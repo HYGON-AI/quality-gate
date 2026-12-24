@@ -10,8 +10,8 @@ from pathlib import PurePosixPath
 
 from hygon_quality_security.credential_formats import credential_kinds, private_key_spans, redact_credentials
 from hygon_quality_security.models import finding, scanner_status
-from .artifacts import compiled_format, review_artifact_format
-from .git_scope import mode, read_blob, read_blob_prefix
+from .artifacts import approved_binary_sample, compiled_format, review_artifact_format
+from .git_scope import blob_size, mode, read_blob, read_blob_prefix
 
 
 _MINING = re.compile(
@@ -329,9 +329,12 @@ def scan_pr_security(repo, scope, policy):
             data = read_blob(repo, scope['head'], path, maximum)
             prefix = data[:512] if data is not None else read_blob_prefix(
                 repo, scope['head'], path, limit=512)
-            if compiled_format(prefix) or review_artifact_format(path, prefix):
+            size = len(data) if data is not None else blob_size(repo, scope['head'], path)
+            if compiled_format(prefix) or review_artifact_format(path, prefix, size):
                 continue
             if data is None:
+                if approved_binary_sample(repo, scope['head'], path, file_mode, data, policy):
+                    continue
                 raise ValueError('oversized or missing blob')
             if b'\0' in data:
                 continue  # Unknown binaries already fail the compliance group.

@@ -16,6 +16,10 @@ require_noreply_repositories:
   - HYGON-AI/HipKittens-das
   - HYGON-AI/Moe
 
+# Opaque data only. Each entry pins repository, exact relative path and
+# lowercase SHA-256 of the full Git blob contents. No caller-side overrides.
+reviewed_binary_samples: []
+
 scope:
   files: merge-base-to-head
   commits: base-exclusive-head-inclusive
