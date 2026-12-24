@@ -96,7 +96,7 @@ unchanged. Do not replace upstream authors with yourself.
     </tr>
     <tr>
       <td>Binary artifacts</td>
-      <td>ZIP-based <code>.pt</code>, <code>.tar</code> and <code>.tgz</code> with recognized headers. Contents are not scanned; verify provenance, licensing and contents manually</td>
+      <td>Recognized archives, models, bytecode, media or exactly approved samples. Contents are not scanned; verify provenance, licensing and contents manually</td>
       <td align="center">🟡&nbsp;Advisory</td>
     </tr>
     <tr>
@@ -222,9 +222,15 @@ unchanged. Do not replace upstream authors with yourself.
 
 Source header checks cover the first **100 lines**. Approved individual SPDX IDs are `MIT`, `BSD-3-Clause`, `Apache-2.0` and `OpenMDW-1.1`. Preserve original notices. Do not add HYGON copyright indiscriminately. Exact upstream interface or file exceptions require central review and do not exempt new paths.
 
-**Separate coverage limit:** Text over 16 MiB, unknown binary formats or incomplete analysis cause ⚠️ Invalid Scan. For example, a 20 MiB text file cannot pass even though the Git size check alone is advisory.
+**Binary artifacts:** The gate matches suffix and header structure for ZIP-based `.pt`, `.tar`, `.tgz`, MLIR (`.mlir.bytes`, `.mlirbc`), Clang offload bundles (`.co`) and selected WebP, BMP, WebM and MP4 layouts. Recognition prompts manual review, not a safety verdict. Renamed text is still scanned.
+
+**Opaque fixtures:** For headerless data such as `.f32le`, provide the source, purpose, license and pinned commit for maintainer review. Only the [central policy](policies/pr/hygon-pr-gate-v1.2.yaml) can approve a fixture in `reviewed_binary_samples` by target repository, case-sensitive relative Git path and SHA-256 of the complete blob contents. See the [example](docs/releases/v2.0.19.md). The list defaults to empty. Changing any of the three values requires a new review. Path, size and link checks still apply.
+
+**Separate coverage limit:** Text over 16 MiB, unrecognized and unapproved binaries or incomplete analysis cause ⚠️ Invalid Scan. For example, a 20 MiB text file cannot pass even though the Git size check alone is advisory.
 
 [Static checks](src/hygon_pr_gate/pr_security.py) do not run PR code or test credentials online. Matching a format does not prove validity or identify an issuer. SSH public keys, placeholders and ordinary CI secret references are not leaks by themselves.
+
+**Child environments:** Passing `env` to a static Python probe printing only a module path, version or literal is not disclosure. Dumping the environment, logging or sending credentials still blocks. Dynamic commands do not get this exception.
 
 Gitleaks checks commits introduced by the PR. **Deleting a key in a later commit does not remove the exposure.** Revoke or rotate real credentials, investigate usage and clean the affected history. Never paste secret values into PR comments.
 
