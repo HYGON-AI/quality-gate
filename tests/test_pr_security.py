@@ -120,6 +120,37 @@ class SecurityTests(unittest.TestCase):
             for scope in ({1}, {5}):
                 self.assertIn('CREDENTIAL_DISCLOSURE', kinds(setup + 'print(' + field + ')', 'ci.py', scope))
 
+    def test_child_environment_is_not_a_print_argument(self):
+        setup = 'env = {**os.environ, "PYTHONPATH": str(site)}\n'
+        probe = '[sys.executable, "-c", "import pkg; print(pkg.__file__)"]'
+        for call in (
+            'child = _run(' + probe + ', env)',
+            'child = subprocess.run(\n    ' + probe + ',\n    env=env, check=True,\n)',
+            'subprocess.check_output(["python3", "-c", "print(42)"], env=os.environ.copy())',
+        ):
+            for changed in ({1}, {2}, {3}, None):
+                with self.subTest(call=call, changed=changed):
+                    self.assertFalse(kinds(setup + call, 'probe.py', changed))
+
+    def test_probe_exemption_is_local_to_static_metadata_output(self):
+        setup = 'env = os.environ.copy()\n'
+        call = 'result = subprocess.run([sys.executable, "-c", "import pkg; print(pkg.__file__)"], env=env)'
+        for unsafe in (
+            call.replace('pkg.__file__', 'os.environ'),
+            call.replace('pkg.__file__', 'env'),
+            call.replace('pkg.__file__', 'read_value()'),
+            call.replace('"import pkg;', 'f"import {env};'),
+            call.replace('env=env', 'env=env, input=print(env)'),
+            call + '; print(env)',
+            call + '\nprint(env)',
+            call + '\nprint(result.stdout)',
+            call + '\nrequests.post(url, data=env)',
+            'logger.info("print", env)',
+        ):
+            with self.subTest(unsafe=unsafe):
+                self.assertIn('CREDENTIAL_DISCLOSURE', kinds(setup + unsafe, 'probe.py'))
+        self.assertIn('CREDENTIAL_DISCLOSURE', kinds(setup + call, 'fixture.sh'))
+
     def test_only_json_data_in_html_is_inert(self):
         data = '<script type="application/json" id="catalog">[{"example":"seen.update(env)"}]</script>'
         leak = 'console.log({}.env.{})'.format('process', 'TEST_TOKEN')
@@ -169,6 +200,7 @@ class SecurityTests(unittest.TestCase):
                 with patch('hygon_pr_gate.audit_pr.collect_scope', return_value=scope), \
                         patch('hygon_pr_gate.pr_security.mode', return_value='100644'), \
                         patch('hygon_pr_gate.pr_security.read_blob', return_value=data), \
+                        patch('hygon_pr_gate.pr_security.blob_size', return_value=None), \
                         patch('hygon_pr_gate.pr_security.read_blob_prefix', return_value=b''), \
                         patch('hygon_pr_gate.audit_pr.LocalDockerExecutor') as executor, \
                         redirect_stdout(io.StringIO()) as output:

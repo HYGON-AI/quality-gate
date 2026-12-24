@@ -15,7 +15,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from hygon_quality_security.models import finding, scanner_status
 
 from .git_scope import read_blob, blob_size, read_blob_prefix, mode
-from .artifacts import compiled_format, review_artifact_format
+from .artifacts import approved_binary_sample, compiled_format, review_artifact_format
 
 
 MAX_SNIPPET_LENGTH = 180
@@ -1108,7 +1108,8 @@ def scan_sensitive_diff(
                 )
 
         try:
-            if mode(repo, scope['head'], path) == '160000':
+            file_mode = mode(repo, scope['head'], path)
+            if file_mode == '160000':
                 skipped.append('{}：gitlink 子模块引用；仅检查路径，不读取为源码；.gitmodules 仍检查'.format(path))
                 continue
             data = read_blob(repo, scope["head"], path, maximum)
@@ -1118,19 +1119,18 @@ def scan_sensitive_diff(
                     raise ValueError("{}：目标提交中的 Git 对象不存在或无法读取".format(path))
                 prefix = read_blob_prefix(repo, scope["head"], path, limit=512)
                 kind = compiled_format(prefix)
-                artifact = review_artifact_format(path, prefix)
-                if not kind and not artifact:
-                    if size > maximum:
-                        raise ValueError("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, maximum))
-                    raise ValueError("{}：Git 对象内容读取失败".format(path))
+                artifact = review_artifact_format(path, prefix, size)
             else:
                 kind = compiled_format(data)
                 artifact = review_artifact_format(path, data)
+            if not kind and not artifact and approved_binary_sample(
+                    repo, scope['head'], path, file_mode, data, policy):
+                artifact = '中央核准样本（目标仓库、路径和完整 SHA-256 匹配）'
             if artifact:
                 add_finding(
                     'SENSITIVE_DIFF.BINARY_ARTIFACT_REVIEW', path, 1,
                     '二进制制品内容未扫描，需人工审核', artifact,
-                    '识别为{}；仅识别文件头，未验证内部内容或安全性。'.format(artifact),
+                    '识别为{}；未验证内部内容或安全性。'.format(artifact),
                     '人工核实来源、许可证及内部内容；不加载模型、不反序列化、不解压执行。路径、大小及其他门禁检查不变。',
                 )
                 skipped.append('{}：{}；内容未扫描，需人工审核'.format(path, artifact))
@@ -1138,6 +1138,10 @@ def scan_sensitive_diff(
             if kind:
                 skipped.append("{}：识别为{}，跳过源码文本和敏感输出检查；文件路径、大小和链接仍检查".format(path, kind))
                 continue
+            if data is None:
+                if size > maximum:
+                    raise ValueError("{}：文件大小 {} 字节超过内容检查上限 {} 字节".format(path, size, maximum))
+                raise ValueError("{}：Git 对象内容读取失败".format(path))
             text = _text(path, data)
             if text is None:
                 continue
